@@ -1,0 +1,4 @@
+*.run
+*.img
+*.tar.gz*
+.qsc_auth
