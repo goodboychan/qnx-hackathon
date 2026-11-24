@@ -1,135 +1,135 @@
-# 2. Pi 5 듀얼 부팅: SSD에 Linux, SD에 QNX
+# 2. Pi 5 Dual Boot: Linux on SSD, QNX on SD
 
-QNX 공식 Pi 5 이미지(QSTI)는 SD 카드 부팅만 지원해요. 그래서 NVMe SSD에는 비교용 Linux를, SD 카드에는 QNX를 두고 카드를 꽂았다 빼서 OS를 바꿔요. 하드웨어와 배선이 그대로라 OS 비교가 깔끔해요.
+The official QNX Pi 5 image (QSTI) supports booting from SD card only. So the NVMe SSD holds Linux for comparison and the SD card holds QNX; inserting or removing the card switches the OS. The hardware and wiring stay the same, which keeps the OS comparison clean.
 
-| SD 카드 | 부팅되는 OS | 접속 |
+| SD card | Boots | Access |
 | --- | --- | --- |
-| 꽂음 | QNX | `ssh qnxuser@qnxpi.local` (초기 비밀번호 `qnxuser`) |
-| 뺌 | Raspberry Pi OS (SSD) | `ssh <사용자>@rpi5-linux.local` |
+| Inserted | QNX | `ssh qnxuser@qnxpi.local` (initial password `qnxuser`) |
+| Removed | Raspberry Pi OS (SSD) | `ssh <user>@rpi5-linux.local` |
 
-## A. SSD에 Raspberry Pi OS 설치 (SD 카드 경유) ✅ 완료
+## A. Install Raspberry Pi OS on the SSD (via SD card) ✅ Done
 
-### 1. SD 카드에 Raspberry Pi OS 굽기 (Windows)
-Raspberry Pi Imager에서:
-- 기기: Raspberry Pi 5
-- OS: **Raspberry Pi OS (64-bit)** (Desktop, 시연 화면용)
-- 저장소: 128 GB SD 카드
-- OS 커스터마이즈 "예": 호스트 이름 `rpi5-linux`, 사용자/비밀번호, SSH 사용, (필요하면) Wi-Fi
+### 1. Flash Raspberry Pi OS to the SD card (Windows)
+In Raspberry Pi Imager:
+- Device: Raspberry Pi 5
+- OS: **Raspberry Pi OS (64-bit)** (Desktop, for the demo screen)
+- Storage: 128 GB SD card
+- OS customisation "Yes": hostname `rpi5-linux`, user/password, enable SSH, Wi-Fi if needed
 
-### 2. SD로 부팅하고 기본 설정
+### 2. Boot from SD and do the basic setup
 ```bash
 sudo apt update && sudo apt full-upgrade -y
-sudo rpi-eeprom-update -a            # 부트로더 최신화 (QSTI 설치 문서도 요구)
+sudo rpi-eeprom-update -a            # update the bootloader (also required by the QSTI install docs)
 sudo reboot
-lsblk                                # nvme0n1 이 보여야 함
+lsblk                                # nvme0n1 should be listed
 ```
-- `nvme0n1`이 안 보이면 `/boot/firmware/config.txt` 끝에 `dtparam=pciex1`을 넣고 재부팅해요.
-- 공식 M.2 HAT+가 아닌 어댑터면 `sudo rpi-eeprom-config --edit`에 `PCIE_PROBE=1`을 추가해요.
+- If `nvme0n1` is missing, add `dtparam=pciex1` to the end of `/boot/firmware/config.txt` and reboot.
+- For adapters other than the official M.2 HAT+, add `PCIE_PROBE=1` via `sudo rpi-eeprom-config --edit`.
 
-### 3. 부팅 순서
+### 3. Boot order
 ```bash
 sudo rpi-eeprom-config --edit
-#   BOOT_ORDER=0xf461   ← 오른쪽부터 SD(1) → NVMe(6) → USB(4)
+#   BOOT_ORDER=0xf461   ← read right to left: SD(1) → NVMe(6) → USB(4)
 ```
 
-### 4. SD → SSD 복제
-Desktop: 메뉴 → 보조프로그램 → **SD Card Copier**
-- Copy From: SD(`mmcblk0`), Copy To: NVMe SSD
-- **New Partition UUIDs 체크** (SD와 SSD의 파티션 ID 충돌 방지)
+### 4. Clone SD → SSD
+Desktop: Menu → Accessories → **SD Card Copier**
+- Copy From: SD (`mmcblk0`), Copy To: NVMe SSD
+- **Check New Partition UUIDs** (prevents partition ID clashes between SD and SSD)
 
-명령줄로 할 때:
+From the command line:
 ```bash
 curl -fsSL https://raw.githubusercontent.com/geerlingguy/rpi-clone/master/install | sudo bash
 sudo rpi-clone nvme0n1
 ```
 
-### 5. SSD 부팅 확인
-전원을 끄고 SD를 뺀 뒤 부팅해요.
+### 5. Verify SSD boot
+Power off, remove the SD card, and boot.
 ```bash
-findmnt /                            # SOURCE가 /dev/nvme0n1p2 면 성공
+findmnt /                            # success if SOURCE is /dev/nvme0n1p2
 ```
 
-### 측정 모드 / 시연 모드
-- 측정: `sudo raspi-config` → System Options → Boot / Auto Login → **Console** (화면 프로세스 끄기)
-- 시연: 같은 메뉴에서 **Desktop**으로 복귀
-- 결과에는 측정을 콘솔 모드에서 했다고 기록해요.
+### Measurement mode / demo mode
+- Measurement: `sudo raspi-config` → System Options → Boot / Auto Login → **Console** (desktop processes off)
+- Demo: switch back to **Desktop** in the same menu
+- Record in the results that measurements were taken in console mode.
 
-## B. QNX 이미지 만들기
+## B. Build the QNX image
 
-Pi 5용 QSTI 패키지(`com.qnx.qnx800.quickstart.rpi5`)는 `~/qnx800/images/rpi5`에 분할 압축본으로 받아져 있어요 ([QSTI 설치 문서](https://www.qnx.com/developers/docs/qnxeverywhere/com.qnx.doc.target_images/topic/qsti/install.html)).
+The Pi 5 QSTI package (`com.qnx.qnx800.quickstart.rpi5`) is already downloaded as a split archive in `~/qnx800/images/rpi5` ([QSTI install docs](https://www.qnx.com/developers/docs/qnxeverywhere/com.qnx.doc.target_images/topic/qsti/install.html)).
 
 ```bash
-# 패키지가 없으면 (SDP 설치 후)
+# If the package is missing (after installing the SDP)
 $QSC @$HOME/.qsc_auth -destination ~/qnx800 -setExperimentalEnabled=true \
   -installPackage com.qnx.qnx800.quickstart.rpi5
 
-# 압축 풀기 → ~/qnx800/images/rpi5/rpi5/rpi5.img (11.7 GiB)
+# Unpack → ~/qnx800/images/rpi5/rpi5/rpi5.img (11.7 GiB)
 cd ~/qnx800/images/rpi5 && sh ./unpack_rpi5_image.sh
 
-# Windows로 복사
+# Copy to Windows
 cp ~/qnx800/images/rpi5/rpi5/rpi5.img \
-   /mnt/c/Users/<윈도우사용자>/Downloads/qnx_sdp8.0_rpi5_quickstart_20260902.img
+   /mnt/c/Users/<windows-user>/Downloads/qnx_sdp8.0_rpi5_quickstart_20260902.img
 ```
 
-이미지 파티션 구성:
+Image partition layout:
 
-| 파티션 | 크기 | 타입 |
+| Partition | Size | Type |
 | --- | --- | --- |
-| 1 (부트) | 800 MB | FAT32 (0x0c) |
+| 1 (boot) | 800 MB | FAT32 (0x0c) |
 | 2 | 10 GB | QNX (0xb2) |
 | 3 | 935 MB | QNX (0xb3) |
 
-128 GB 카드에 구우면 나머지 약 116 GB는 미할당으로 남을 수 있어요. 필요하면 QNX에서 `fdisk /dev/hd0`로 빈 영역에 type 179 파티션을 추가하고 `mkqnx6fs`로 포맷해요 (기존 파티션 3개는 건드리지 않음).
+On a 128 GB card, the remaining ~116 GB may stay unallocated. If needed, add a type 179 partition in the free space from QNX with `fdisk /dev/hd0` and format it with `mkqnx6fs` (leave the existing three partitions alone).
 
-## C. SD 카드에 QNX 굽기 (Windows)
+## C. Flash QNX to the SD card (Windows)
 
-GUI: Raspberry Pi Imager → Raspberry Pi 5 → **Use custom** → `qnx_sdp8.0_rpi5_quickstart_20260902.img` → SD 카드, OS 커스터마이즈 **"아니요"**.
+GUI: Raspberry Pi Imager → Raspberry Pi 5 → **Use custom** → `qnx_sdp8.0_rpi5_quickstart_20260902.img` → SD card, OS customisation **"No"**.
 
-CLI (관리자 권한 필요, **디스크 번호를 반드시 확인**):
+CLI (requires admin rights; **double-check the disk number**):
 ```powershell
-Get-Disk        # SD 카드의 Number 확인 (BusType USB, 약 118 GB, bootfs 파티션)
+Get-Disk        # find the SD card's Number (BusType USB, ~118 GB, bootfs partition)
 & "C:\Program Files\Raspberry Pi Ltd\Imager\rpi-imager.exe" --cli `
-  "C:\Users\<윈도우사용자>\Downloads\qnx_sdp8.0_rpi5_quickstart_20260902.img" `
-  \\.\PhysicalDrive<번호>
+  "C:\Users\<windows-user>\Downloads\qnx_sdp8.0_rpi5_quickstart_20260902.img" `
+  \\.\PhysicalDrive<number>
 ```
 
-굽기 후 부트 파티션에서:
-- 유선 LAN이 아니면 `wpa_supplicant.conf`에 SSID와 psk 입력
-- 네트워크 설정은 `network` 파일 (Pi에서는 `/boot/network`)
+After flashing, on the boot partition:
+- If not using wired LAN, put the SSID and psk in `wpa_supplicant.conf`
+- Network settings live in the `network` file (`/boot/network` on the Pi)
 
-## D. QNX 첫 부팅 확인
+## D. First QNX boot check
 
 ```bash
-ssh qnxuser@qnxpi.local        # WSL에서 안 풀리면 IP로
+ssh qnxuser@qnxpi.local        # use the IP if it doesn't resolve from WSL
 uname -a                       # QNX 8.0 aarch64le
-passwd                         # 기본 비밀번호 변경
-pidin -p rpi_gpio              # GPIO 리소스 매니저
-cat /dev/thermal               # SoC 온도
+passwd                         # change the default password
+pidin -p rpi_gpio              # GPIO resource manager
+cat /dev/thermal               # SoC temperature
 ```
 
-## 부록: QNX에서 NVMe SSD 쓰기
+## Appendix: Using the NVMe SSD from QNX
 
-**주의:** 이 절차는 SSD 전체를 지워요. 현재 SSD는 Linux 비교용이라 **하지 않아요.** 참고용으로만 남겨요 ([QNX 코드랩](https://qnx.github.io/codelabs/rpi5-using-nvme-ssd/index.html)).
+**Warning:** This procedure erases the whole SSD. The SSD currently holds Linux for comparison, so **do not run it.** Kept for reference only ([QNX codelab](https://qnx.github.io/codelabs/rpi5-using-nvme-ssd/index.html)).
 
 ```bash
-# 호스트
+# Host
 scp $QNX_TARGET/aarch64le/sbin/{devb-nvme,mkqnx6fs} qnxuser@qnxpi.local:.
-# Pi(QNX)
+# Pi (QNX)
 sudo cp devb-nvme mkqnx6fs /usr/bin/ && sudo chmod 755 /usr/bin/{devb-nvme,mkqnx6fs}
 export PCI_CAP_MODULE_DIR=/proc/boot
 sudo -E devb-nvme disk name=nvme
-sudo fdisk /dev/nvme0          # type 179 파티션 생성
+sudo fdisk /dev/nvme0          # create a type 179 partition
 mount -e /dev/nvme0
 sudo mkqnx6fs /dev/nvme0t179
 sudo mount /dev/nvme0t179 /mydata
 ```
 
-SSD에서 QNX를 부팅하려면 BSP로 이미지를 다시 빌드해야 해요(`config.txt`의 `dtparam=pciex1`·`nvme`, `devb-nvme` 드라이버, `hd0` → `nvme0` 경로). 공식 지원이 아니에요 ([Mender Hub 스레드](https://hub.mender.io/t/raspberry-pi-5-qnx-8-qsti-preview/8279)).
+Booting QNX from the SSD requires rebuilding the image with the BSP (`dtparam=pciex1` and `nvme` in `config.txt`, the `devb-nvme` driver, `hd0` → `nvme0` paths). It is not officially supported ([Mender Hub thread](https://hub.mender.io/t/raspberry-pi-5-qnx-8-qsti-preview/8279)).
 
-## 트러블슈팅
+## Troubleshooting
 
-| 증상 | 확인할 것 |
+| Symptom | Check |
 | --- | --- |
-| SD를 꽂았는데 Linux로 부팅 | `BOOT_ORDER=0xf461` 저장 여부 |
-| SD를 빼면 부팅 안 됨 | `lsblk`에 `nvme0n1` 보이는지, 복제 다시 |
-| Pi가 아예 부팅 안 됨 | SD 카드 교체, 부트로더 업데이트 |
+| Boots Linux with SD inserted | Was `BOOT_ORDER=0xf461` saved? |
+| No boot with SD removed | Is `nvme0n1` in `lsblk`? Redo the clone |
+| Pi doesn't boot at all | Try another SD card; update the bootloader |

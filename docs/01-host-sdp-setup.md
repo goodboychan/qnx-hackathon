@@ -1,118 +1,118 @@
-# 1. 호스트와 QNX SDP 설치
+# 1. Host and QNX SDP Setup
 
-## 0. 호스트 선택
+## 0. Choosing a host
 
-호스트는 Windows PC(x64)의 WSL2 Ubuntu 24.04를 써요. SDP 8.0은 x86_64 호스트만 지원하고, ARM 호스트와 macOS는 지원하지 않아요 ([8.0.2 릴리스 노트](https://www.qnx.com/developers/docs/relnotes8.0/com.qnx.doc.release_notes/topic/8.0.2_prod_release_notes/8.0.2_rn.html)).
+The host is WSL2 Ubuntu 24.04 on a Windows PC (x64). SDP 8.0 supports x86_64 hosts only; ARM hosts and macOS are not supported ([8.0.2 release notes](https://www.qnx.com/developers/docs/relnotes8.0/com.qnx.doc.release_notes/topic/8.0.2_prod_release_notes/8.0.2_rn.html)).
 
-| 머신 | 아키텍처 | SDP 호스트 | 비고 |
+| Machine | Architecture | SDP host | Notes |
 | --- | --- | --- | --- |
-| Windows PC + WSL2 | x86_64 | 가능 | 1순위, Claude Code도 여기서 실행 |
-| RTX 5080 PC (Proxmox) | x86_64 | 가능 | 2순위, Ubuntu 24.04 VM |
-| GX10 Grace Blackwell | aarch64 | 불가 | ARM 호스트 미지원 (Pi 커널 네이티브 빌드에는 유용) |
-| UDOO Bolt | x86_64 | 가능 | Ray 워커로 사용 중 |
-| Jetson, Pi 등 | aarch64 | 불가 | 타깃 전용 |
+| Windows PC + WSL2 | x86_64 | Yes | First choice; Claude Code runs here too |
+| RTX 5080 PC (Proxmox) | x86_64 | Yes | Second choice, Ubuntu 24.04 VM |
+| GX10 Grace Blackwell | aarch64 | No | ARM hosts unsupported (useful for native Pi kernel builds) |
+| UDOO Bolt | x86_64 | Yes | Currently a Ray worker |
+| Jetson, Pi, etc. | aarch64 | No | Targets only |
 
-지원 호스트 OS는 Windows 10/11, Ubuntu 22.04/24.04 LTS, RHEL 9예요. Ubuntu 24.04는 SDP 8.0.2부터 지원돼요.
+Supported host OSes are Windows 10/11, Ubuntu 22.04/24.04 LTS and RHEL 9. Ubuntu 24.04 is supported from SDP 8.0.2.
 
-**WSL2 주의점**
-- SD 카드 굽기는 Windows 쪽 Raspberry Pi Imager로 해요.
-- 기본 NAT 모드에서는 `qnxpi.local` 같은 mDNS 이름이 안 풀릴 수 있어요. IP로 접속하거나 `.wslconfig`에 `networkingMode=mirrored`를 켜요.
-- 디스크는 30 GB 이상 여유를 둬요.
+**WSL2 notes**
+- Flash SD cards with Raspberry Pi Imager on the Windows side.
+- In the default NAT mode, mDNS names such as `qnxpi.local` may not resolve. Use the IP address, or set `networkingMode=mirrored` in `.wslconfig`.
+- Keep at least 30 GB of free disk space.
 
-## 1. myQNX 계정과 무료 라이선스
+## 1. myQNX account and free license
 
-브라우저에서 직접 해야 하고, 승인까지 최대 30분 걸려요 ([QNX 블로그](https://devblog.qnx.com/how-to-get-a-free-qnx-license)).
+This must be done in a browser, and approval can take up to 30 minutes ([QNX blog](https://devblog.qnx.com/how-to-get-a-free-qnx-license)).
 
-1. [qnx.com/getqnx](https://qnx.com/getqnx)에서 myQNX 계정을 만들고 이메일 인증을 끝내요.
-2. 로그인한 상태로 같은 페이지에서 비상업용 라이선스 약관에 동의해요.
-3. myQNX License Manager에서 라이선스를 Accept해요.
-4. 같은 열에서 Deploy를 눌러 본인 이메일로 배포해요.
-5. 라이선스 키(시리얼)를 메모해요. CLI의 `-addLicenseKey`에 쓰여요.
+1. Create a myQNX account at [qnx.com/getqnx](https://qnx.com/getqnx) and verify your email.
+2. While signed in, return to the same page and accept the non-commercial license terms.
+3. Accept the license in the myQNX License Manager.
+4. In the same column, click Deploy and deploy it to your email.
+5. Note the license key (serial). It is used with `-addLicenseKey` in the CLI.
 
-개인 비상업용 라이선스라 회사 업무와 분리된 개인 계정으로 받아요.
+This is a personal non-commercial license, so get it with a personal account kept separate from work.
 
-## 2. QNX Software Center 설치 (WSL2 Ubuntu)
+## 2. Install QNX Software Center (WSL2 Ubuntu)
 
-QSC 설치 파일은 myQNX 로그인 후에만 받을 수 있어요. 기본 경로는 `$HOME/qnx/qnxsoftwarecenter`예요 ([QNX WSL2 가이드](https://devblog.qnx.com/using-qnx-with-wsl2/)).
+The QSC installer can only be downloaded after signing in to myQNX. The default install path is `$HOME/qnx/qnxsoftwarecenter` ([QNX WSL2 guide](https://devblog.qnx.com/using-qnx-with-wsl2/)).
 
 ```powershell
 wsl --install -d Ubuntu-24.04
-wsl -l -v   # VERSION이 2인지 확인
+wsl -l -v   # confirm VERSION is 2
 ```
 
 ```bash
-cp /mnt/c/Users/<윈도우사용자>/Downloads/qnx-setup-*.run ~/
+cp /mnt/c/Users/<windows-user>/Downloads/qnx-setup-*.run ~/
 chmod +x ~/qnx-setup-*.run
 ~/qnx-setup-*.run
 ~/qnx/qnxsoftwarecenter/qnxsoftwarecenter_clt -version
 ```
 
-## 3. SDP 8.0 설치 (CLI)
+## 3. Install SDP 8.0 (CLI)
 
-비밀번호를 명령줄에 넣으면 로그에 평문으로 남아서, 옵션 파일(`@파일`)로 넘겨요 ([QSC CLI 문서](https://qnx.com/developers/docs/qsc/com.qnx.doc.qsc.user_guide/topic/commandline_qsc.html)).
+A password passed on the command line ends up in logs in plain text, so pass credentials through an options file (`@file`) ([QSC CLI docs](https://qnx.com/developers/docs/qsc/com.qnx.doc.qsc.user_guide/topic/commandline_qsc.html)).
 
-1. 자격 증명 파일을 **직접** 만들어요. 한 줄에 인자 하나씩이에요.
+1. Create the credentials file **yourself**, one argument per line.
 
 ```bash
 cat > ~/.qsc_auth <<'EOF'
 -myqnx.user
-본인_myQNX_이메일
+your_myQNX_email
 -myqnx.password
-본인_비밀번호
+your_password
 EOF
 chmod 600 ~/.qsc_auth
 ```
 
-2. 라이선스 동기화와 메타데이터 받기
+2. Sync licenses and fetch package metadata.
 
 ```bash
 QSC=~/qnx/qnxsoftwarecenter/qnxsoftwarecenter_clt
 $QSC @$HOME/.qsc_auth -syncLicenseKeys -listLicenseKeys
-# 키가 안 보이면: $QSC @$HOME/.qsc_auth -addLicenseKey <라이선스키>
+# If no key is listed: $QSC @$HOME/.qsc_auth -addLicenseKey <license-key>
 $QSC @$HOME/.qsc_auth -mirror
 ```
 
-3. SDP 베이스라인을 `~/qnx800`에 설치
+3. Install the SDP baseline into `~/qnx800`.
 
 ```bash
 $QSC @$HOME/.qsc_auth -cleanInstall -mirrorBaseline qnx800 \
   -installBaseline com.qnx.qnx800 -destination ~/qnx800
 ```
 
-**버전:** SDP는 **8.0.5**로 설치해요. 2026년 9월 기준 Pi용 Quick Start 이미지(QSTI)와 커스텀 이미지(CTI)가 공식 지원하는 최신 버전이에요. 8.0.6 설치본에서는 Pi 5 이미지 패키지가 안 보일 수 있어요 ([QNX Everywhere 릴리스 노트](https://www.qnx.com/developers/docs/qnxeverywhere/rel_notes.html)). 8.0.5부터는 기존 설치본을 패치로 올릴 수 없어 새 베이스라인으로 설치해요. GUI에서는 Add Installation에서 8.0.5, Update Policy는 Conservative예요. 설치 후 `$QSC -destination ~/qnx800 -listInstalledRoots`로 버전을 확인해요.
+**Version:** Install SDP **8.0.5**. As of September 2026 it is the latest version officially supported by the Pi Quick Start Target Image (QSTI) and Custom Target Image (CTI). The Pi 5 image package may not appear in an 8.0.6 installation ([QNX Everywhere release notes](https://www.qnx.com/developers/docs/qnxeverywhere/rel_notes.html)). From 8.0.5 an existing installation cannot be patched up, so install a new baseline. In the GUI, choose 8.0.5 under Add Installation and set Update Policy to Conservative. After installing, check the version with `$QSC -destination ~/qnx800 -listInstalledRoots`.
 
-4. 환경 변수와 툴체인 확인
+4. Set up the environment and check the toolchain.
 
 ```bash
 source ~/qnx800/qnxsdp-env.sh
 echo "source ~/qnx800/qnxsdp-env.sh" >> ~/.bashrc
-qcc -V   # gcc_ntoaarch64le가 목록에 있어야 함
+qcc -V   # gcc_ntoaarch64le must be listed
 $QSC -destination ~/qnx800 -verifyInstallation
 ```
 
-> 현재 상태(2026-11-25): `~/qnx800`에는 Pi 5 이미지 패키지만 있고 SDP 본체(`qnxsdp-env.sh`, `qcc`)는 아직 설치 전이에요.
+> Status (2026-11-25): `~/qnx800` contains only the Pi 5 image package. The SDP itself (`qnxsdp-env.sh`, `qcc`) is not installed yet.
 
-## 4. Hailo 패키지 가용성 확인
+## 4. Check Hailo package availability
 
 ```bash
 QSC=~/qnx/qnxsoftwarecenter/qnxsoftwarecenter_clt
-# grep은 hailo만. "npu"를 넣으면 input 패키지가 전부 걸려요
+# grep for hailo only; "npu" also matches every input package
 $QSC @$HOME/.qsc_auth -destination ~/qnx800 -listAccessible | grep -i hailo > ~/hailo_accessible.txt
 $QSC @$HOME/.qsc_auth -destination ~/qnx800 -list | grep -i hailo > ~/hailo_all.txt
 wc -l ~/hailo_accessible.txt ~/hailo_all.txt
 ```
 
-| 결과 | 의미 | 다음 행동 |
+| Result | Meaning | Next step |
 | --- | --- | --- |
-| accessible에 있음 | 무료 라이선스로 설치 가능 | `-installPackage <id>`로 설치 |
-| all에만 있음 | 라이선스로 막힘 | everywhere@qnx.com, QNX Discord에 접근 요청 |
-| 둘 다 없음 | 공개 배포 전 | CPU 추론(ONNX Runtime, XNNPACK)으로 전환 |
+| In accessible | Installable with the free license | Install with `-installPackage <id>` |
+| Only in all | Blocked by license | Ask everywhere@qnx.com or QNX Discord for access |
+| In neither | Not publicly released | Switch to CPU inference (ONNX Runtime, XNNPACK) |
 
-experimental 패키지(Pi 5 이미지 포함)는 `-setExperimentalEnabled=true`를 켜야 설치돼요. 한 번 켜고 설치했으면 다시 끄지 않아요.
+Experimental packages (including the Pi 5 image) install only with `-setExperimentalEnabled=true`. Once enabled and used, do not turn it off again.
 
-**결론:** Hailo-8 QNX 드라이버는 해커톤 기간 안에 공개되지 않아요 (11월 23일 QNX Discord 답변). → [추론 구성](03-hardware-inference.md)
+**Outcome:** The Hailo-8 QNX driver will not be released during the hackathon (QNX Discord reply, Nov 23). → [Inference setup](03-hardware-inference.md)
 
-## 6. Hello world로 툴체인 검증
+## 6. Verify the toolchain with hello world
 
 ```bash
 source ~/qnx800/qnxsdp-env.sh
@@ -126,17 +126,17 @@ int main(void) {
 }
 EOF
 qcc -Vgcc_ntoaarch64le -o hello hello.c
-file hello                      # ARM aarch64 ELF인지 확인
+file hello                      # should be an ARM aarch64 ELF
 scp hello qnxuser@qnxpi.local:~/bin/
 ssh qnxuser@qnxpi.local '~/bin/hello'
 ```
 
-## 트러블슈팅
+## Troubleshooting
 
-| 증상 | 확인할 것 |
+| Symptom | Check |
 | --- | --- |
-| `-listLicenseKeys`에 키가 없음 | License Manager에서 Deploy까지 했는지, 발급 후 30분 지났는지 |
-| Available에 패키지가 없음 | `-syncLicenseKeys` 후 `-mirror` 다시 |
-| `qcc`를 못 찾음 | `source ~/qnx800/qnxsdp-env.sh` 빠짐 |
-| `qnxpi.local` 접속 안 됨 | WSL NAT 문제. IP로 접속하거나 mirrored 네트워킹 |
-| Windows ssh 접속 실패 | `ssh -m hmac-sha2-256 qnxuser@qnxpi.local` |
+| No key in `-listLicenseKeys` | Deployed in License Manager? 30 minutes since issue? |
+| No packages under Available | Run `-syncLicenseKeys`, then `-mirror` again |
+| `qcc` not found | Missing `source ~/qnx800/qnxsdp-env.sh` |
+| Cannot reach `qnxpi.local` | WSL NAT issue; use the IP or mirrored networking |
+| Windows ssh fails | `ssh -m hmac-sha2-256 qnxuser@qnxpi.local` |
