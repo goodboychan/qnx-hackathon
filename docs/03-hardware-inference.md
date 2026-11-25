@@ -19,7 +19,9 @@ Both paths feed the same control process, so the only thing that changes between
 
 ## Path A: TFLite on the Pi 5 CPU (default)
 
-- Start from the QNX [AI Camera App](https://gitlab.com/qnx/projects/ai-camera-app) (QSF + TFLite, Apache 2.0).
+- Start from the QNX [AI workshop hand-landmark demo](https://github.com/qnx/QNX-AI-workshop) (updated November 2026): QNX Sensor Framework → OpenCV → TFLite (MediaPipe palm + landmark models) → GTK4, with results published over ROS 2. It builds on the Pi itself (`sudo ./configure.sh && ./build.sh`), so no host SDP is needed for it.
+- Verified cameras: Pi Camera Module 3, Logitech C270 and C920 (USB). Camera units on the Pi 5: CAM/DISP 0 = unit 3, CAM/DISP 1 = unit 4, USB = unit 5.
+- An older alternative is the QNX [AI Camera App](https://gitlab.com/qnx/projects/ai-camera-app) (QSF + TFLite, Apache 2.0).
 - Build it with the cross-compile steps in its README. Packages for self-hosted builds may not all be public yet.
 - The repo was created in April 2025, before Pi 5 support (January 2026). It may need changes for 8.0.5 and the Pi 5.
 - Run inference at a low priority with a sporadic scheduling budget, supervised by HAM.
@@ -49,6 +51,7 @@ Both paths feed the same control process, so the only thing that changes between
 | Camera | Connection | On QNX | Decision |
 | --- | --- | --- | --- |
 | Raspberry Pi Camera Module 3 | CSI (CAM/DISP0) | Officially supported by QSTI | Needed for path A |
+| Logitech C270 / C920 | USB | Verified by the QNX AI workshop (unit 5) | Simplest option for path A |
 | Arducam 16MP | CSI | Unverified | Test whether QSF detects it |
 | Arducam OV7675 | Parallel (DVP) | No driver | Excluded |
 | OpenMV N6 / AE3 | UART | Just read serial | Path B |

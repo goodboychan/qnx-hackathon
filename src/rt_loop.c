@@ -107,7 +107,7 @@ static void print_platform(const struct config *cfg)
             fprintf(stderr, "warning: ClockPeriod(%ld us) failed: %s\n", cfg->tick_us, strerror(errno));
     }
     if (ClockPeriod(CLOCK_REALTIME, NULL, &cp, 0) == 0)
-        printf("# os=%s cpus=%d clock_period_ns=%lu\n", OS_NAME, _syspage_ptr->num_cpu, cp.nsec);
+        printf("# os=%s cpus=%d clock_period_ns=%lu\n", OS_NAME, _syspage_ptr->num_cpu, (unsigned long)cp.nsec);
     else
         printf("# os=%s\n", OS_NAME);
 #else

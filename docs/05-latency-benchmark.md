@@ -25,7 +25,15 @@ make qnx                  # qcc -Vgcc_ntoaarch64le -> build/qnx/rt_loop
 scp build/qnx/rt_loop qnxuser@qnxpi.local:~/bin/
 ```
 
-Tested toolchains: GCC 13 (Ubuntu 24.04 host), GCC 14 (Raspberry Pi OS trixie). The QNX build needs SDP 8.0.5.
+Tested toolchains:
+
+| Target | Toolchain | Build host |
+| --- | --- | --- |
+| QNX 8.0 aarch64le | SDP 8.0.5, `qcc -Vgcc_ntoaarch64le` (GCC 12.2.0) | Ubuntu 24.04 container on an x86_64 host |
+| Linux aarch64 | GCC 14.2 | Raspberry Pi OS trixie on the Pi 5 |
+| Linux x86_64 | GCC 13.3 | Ubuntu 24.04 (WSL2) |
+
+The SDP needs the Linux host packages (`com.qnx.qnx800.host.linux.x86_64`, `.qcc`, `.binutils`, `.misc`); `qcc` is missing without them.
 
 ## Run
 
