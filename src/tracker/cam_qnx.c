@@ -18,7 +18,7 @@
 static camera_handle_t handle = CAMERA_HANDLE_INVALID;
 static frame_cb user_cb;
 static void *user_arg;
-static char desc[96];
+static char desc[160];
 
 int cam_open(const char *dev, int unit, int width, int height)
 {
@@ -64,7 +64,7 @@ int cam_open(const char *dev, int unit, int width, int height)
     }
     int w = 0, h = 0;
     camera_get_vf_property(handle, CAMERA_IMGPROP_WIDTH, &w, CAMERA_IMGPROP_HEIGHT, &h);
-    snprintf(desc, sizeof desc, "QNX camapi unit %d %dx%d %s", unit, w, h,
+    snprintf(desc, sizeof desc, "QNX camapi unit %d %dx%d %s, timestamp=buffer-filled", unit, w, h,
              chosen == CAMERA_FRAMETYPE_NV12 ? "NV12" : "YCbYCr");
     return 0;
 }

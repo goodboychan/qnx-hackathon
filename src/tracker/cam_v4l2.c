@@ -1,7 +1,9 @@
 /*
  * Linux camera back end: V4L2 memory-mapped capture of YUYV frames (UVC webcams).
- * The buffer timestamp is CLOCK_MONOTONIC (V4L2_BUF_FLAG_TIMESTAMP_MONOTONIC), so it
- * compares directly with the QNX camapi frametimestamp.
+ * The buffer timestamp is CLOCK_MONOTONIC (V4L2_BUF_FLAG_TIMESTAMP_MONOTONIC), but its
+ * reference point depends on the driver: uvcvideo stamps the start of exposure / start
+ * of frame (V4L2_BUF_FLAG_TSTAMP_SRC_SOE), while QNX camapi stamps the moment the buffer
+ * was filled. The source is reported in cam_describe() so results are read correctly.
  *
  * Copyright 2026 Chanseok Kang
  * SPDX-License-Identifier: Apache-2.0
@@ -23,7 +25,8 @@ static int fd = -1;
 static void *bufs[NBUF];
 static size_t lens[NBUF];
 static int width, height, stride;
-static char desc[96];
+static char desc[160];
+static int ts_reported;
 
 static int xioctl(int req, void *arg)
 {
@@ -91,6 +94,14 @@ int cam_run(frame_cb cb, void *arg, volatile int *stop)
             .y = bufs[b.index], .width = width, .height = height, .stride = stride, .step = 2,
             .t_capture_ns = (int64_t)b.timestamp.tv_sec * 1000000000LL + (int64_t)b.timestamp.tv_usec * 1000,
         };
+        if (!ts_reported) {
+            size_t len = strlen(desc);
+            snprintf(desc + len, sizeof desc - len, ", timestamp=%s",
+                     (b.flags & V4L2_BUF_FLAG_TSTAMP_SRC_MASK) == V4L2_BUF_FLAG_TSTAMP_SRC_SOE ? "start-of-exposure"
+                                                                                                : "end-of-frame");
+            fprintf(stderr, "# %s\n", desc);
+            ts_reported = 1;
+        }
         cb(&f, arg);
         xioctl(VIDIOC_QBUF, &b);
     }

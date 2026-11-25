@@ -41,7 +41,7 @@ capture -> servo            ...
 frame interval              ...
 ```
 
-- **capture → callback**: driver/framework delivery latency (where QNX's camera service and Linux's UVC/V4L2 path differ)
+- **capture → callback**: driver/framework delivery latency. **The two OSes stamp different moments**: QNX camapi stamps when the buffer was filled, Linux `uvcvideo` stamps the start of the frame (`V4L2_BUF_FLAG_TSTAMP_SRC_SOE`, printed as `timestamp=start-of-exposure`), so on Linux this stage includes the whole USB transfer of the frame (about 28 ms at 640x480, 30 fps) and the two are not directly comparable. Compare callback → servo and the frame-interval jitter across OSes instead.
 - **callback → detected**: the detector on the CPU
 - **detected → servo**: the two I2C writes to the PCA9685
 - **capture → servo**: end to end, the number that matters for the control loop
@@ -50,3 +50,13 @@ frame interval              ...
 `-o` writes one row per frame (all timestamps, target position, servo pulses) for plotting.
 
 The I2C device name on QNX depends on the BSP's `i2c-dwc-rpi5` instance; check with `ls /dev/i2c*` on the target (GPIO 2/3 is the usual bus for HATs).
+
+## First runs (2026-11-25, Logitech C922, 640x480, dry run, normal priority, 20 s)
+
+| Stage (µs) | QNX 8.0 avg / max | Linux 6.18 avg / max |
+| --- | --- | --- |
+| capture → callback | 991 / 1105 (buffer-filled stamp) | 28 858 / 31 981 (start-of-frame stamp) |
+| callback → detected | 51 / 107 | 47 / 70 |
+| frame interval | 33 328 (32 0xx to 35 9xx) | 33 331 (31 980 to 36 031) |
+
+Both deliver 29.6 to 29.7 fps. The detector found the bright target in 6 of 592 frames on QNX (NV12) but 588 of 594 on Linux (YUYV) with the same threshold; exposure or luma range differs between the two capture paths and still needs checking.
