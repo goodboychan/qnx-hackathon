@@ -30,9 +30,9 @@ Write-Host "Serial ports:"
 $ports | ForEach-Object { Write-Host ("  {0,-6} {1}  [{2}]" -f $_.Port, $_.Name, $_.Id) }
 
 if (-not $Port) {
-    # Raspberry Pi Debug Probe enumerates with USB vendor ID 2E8A (Raspberry Pi).
-    $pick = $ports | Where-Object { $_.Id -match 'VID_2E8A' -or $_.Name -match 'Debug Probe|CMSIS-DAP' } | Select-Object -First 1
-    if (-not $pick) { Write-Error "No Raspberry Pi Debug Probe found (USB VID 2E8A). Plug it in or pass -Port COMx."; exit 1 }
+    # Raspberry Pi Debug Probe: USB vendor ID 2E8A. FTDI USB-UART adapters: 0403.
+    $pick = $ports | Where-Object { $_.Id -match 'VID_(2E8A|0403)' -or $_.Name -match 'Debug Probe|CMSIS-DAP' } | Select-Object -First 1
+    if (-not $pick) { Write-Error "No Debug Probe (USB VID 2E8A) or FTDI adapter (0403) found. Plug it in or pass -Port COMx."; exit 1 }
     $Port = $pick.Port
 }
 

@@ -65,7 +65,7 @@ Follow the fairness controls in [the comparison plan](04-comparison-plan.md): fi
 
 ## Serial console capture
 
-`tools/uart-capture.ps1` records the Pi 5 UART console through a Raspberry Pi Debug Probe on Windows. It finds the probe by its USB vendor ID (2E8A) and writes a timestamped log.
+`tools/uart-capture.ps1` records the Pi 5 UART console through a Raspberry Pi Debug Probe on Windows. It finds the probe by its USB vendor ID (2E8A), or an FTDI adapter (0403) and writes a timestamped log.
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File tools\uart-capture.ps1 -Seconds 120
