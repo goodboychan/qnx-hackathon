@@ -19,6 +19,12 @@ The bootloader uses `BOOT_ORDER=0xf461`: with the SD card inserted the Pi boots 
 4. [QNX vs Linux comparison plan](docs/04-comparison-plan.md): test conditions, PREEMPT_RT kernel, fairness controls
 5. [Latency benchmark](docs/05-latency-benchmark.md): `rt_loop` build and run, QNX-specific code, serial console capture
 
+## Results so far
+
+![Tail latency, Linux stock vs PREEMPT_RT](results/2026-11-25-preliminary/tail-latency.svg)
+
+Preliminary 30 s runs on the Pi 5 (1 ms loop, `SCHED_FIFO` 80, CPU 3). With the other three cores busy, the worst-case wake-up latency is 71 µs on the stock kernel and 37 µs on PREEMPT_RT. QNX runs are pending. Details: [results/](results/).
+
 ## Repository layout
 
 | Path | Contents |
@@ -27,6 +33,8 @@ The bootloader uses `BOOT_ORDER=0xf461`: with the SD card inserted the Pi boots 
 | `Makefile` | `make` for Linux, `make qnx` for QNX 8.0 aarch64le |
 | `tools/uart-capture.ps1` | Serial console capture through a Raspberry Pi Debug Probe (Windows) |
 | `tools/build-rt-kernel.sh`, `tools/install-rt-kernel.sh` | Build a Pi 5 PREEMPT_RT kernel and install it next to the stock kernel |
+| `tools/plot_latency.py` | Tail-latency plot (SVG) from `rt_loop` histograms |
+| `results/` | Raw histograms, plots and run notes, one folder per run set |
 | `docs/` | Setup guides and the experiment plan |
 
 
