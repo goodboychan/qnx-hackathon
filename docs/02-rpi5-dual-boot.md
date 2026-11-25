@@ -126,10 +126,40 @@ sudo mount /dev/nvme0t179 /mydata
 
 Booting QNX from the SSD requires rebuilding the image with the BSP (`dtparam=pciex1` and `nvme` in `config.txt`, the `devb-nvme` driver, `hd0` → `nvme0` paths). It is not officially supported ([Mender Hub thread](https://hub.mender.io/t/raspberry-pi-5-qnx-8-qsti-preview/8279)).
 
+## Known issue: QSTI does not boot with newer Pi 5 bootloaders
+
+**Symptom:** black HDMI, ACT LED solid, no Ethernet link, no DHCP lease. The QNX6 partitions are never mounted (their first 16 MB are unchanged after a boot attempt), so QNX stops very early. Raspberry Pi OS boots fine on the same board.
+
+| Bootloader (EEPROM) | QSTI 20260606 | QSTI 20260902 |
+| --- | --- | --- |
+| 2026-09-25 | fails | fails |
+| **2026-05-26** | **boots** | **boots** |
+
+Tested on a Pi 5 8 GB (rev d04170) with a 5 V / 4 A supply. 2026-10-30 also failed, but only under an undervolting supply.
+
+**Workaround:** roll the bootloader back to 2026-05-26 and freeze it.
+
+```bash
+# On Raspberry Pi OS (SD card removed, booting from NVMe)
+curl -fsSLO https://github.com/raspberrypi/rpi-eeprom/raw/master/firmware-2712/default/pieeprom-2026-05-26.bin
+sudo rpi-eeprom-update -f pieeprom-2026-05-26.bin   # keeps the current EEPROM config
+sudo reboot
+vcgencmd bootloader_version                          # 2026/05/26
+```
+
+Add `FREEZE_VERSION=1` with `sudo rpi-eeprom-config --edit` **before** the `-f` update (an `--edit` after it replaces the pending image). Without it, `apt full-upgrade` may update the bootloader again.
+
+**Likely cause (unconfirmed):** the QNX startup code hard-codes the RAM map. [`bcm2712_init_raminfo.c`](https://github.com/qnx/bsp_raspberrypi-bcm2712-rpi5/blob/main/src/hardware/startup/boards/bcm/bcm2712/bcm2712_init_raminfo.c) only avoids the first 512 KB and the VideoCore memory, and does not read the firmware device tree's `/memreserve/` entries (the generic `init_raminfo_fdt()` in the same library does). Bootloader 2026-09-10 moved the crypto functions into a protected RAM region; if that region falls inside the RAM QNX hands out, QNX faults right after startup. Bisecting 2026-08-12 vs 2026-09-10 would confirm it.
+
+**Console:** QNX startup prints to UART10 (`0x107d001000`), the 3-pin debug connector between the HDMI ports, not GPIO 14/15. Use a Raspberry Pi Debug Probe on that connector to see boot messages.
+
 ## Troubleshooting
 
 | Symptom | Check |
 | --- | --- |
 | Boots Linux with SD inserted | Was `BOOT_ORDER=0xf461` saved? |
 | No boot with SD removed | Is `nvme0n1` in `lsblk`? Redo the clone |
-| Pi doesn't boot at all | Try another SD card; update the bootloader |
+| Pi doesn't boot at all | Reseat the SD card fully (the slot has no spring) |
+| QNX: black screen, no network | Bootloader too new, see the known issue above |
+| Imager screen appears on a failed boot | A keyboard is attached and `NET_INSTALL_AT_POWER_ON=1`; unplug it |
+| Undervoltage warnings | Use a 5 V / 5 A (27 W) supply; 5 V / 3 A PD chargers sag to ~4.7 V |
