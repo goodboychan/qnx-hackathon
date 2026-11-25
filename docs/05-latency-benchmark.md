@@ -50,7 +50,8 @@ sudo ./rt_loop -p 1000 -d 60 -P 80 -c 3 -H hist.csv
 | `-P` | `SCHED_FIFO` priority, 0 = default policy | 80 |
 | `-c` | Pin to this CPU | no pinning |
 | `-w` | Busy work per iteration (µs), emulates a control step | 0 |
-| `-t` | QNX only: request system clock period (µs) | keep |
+| `-t` | QNX only: request system clock period (µs); returns "Not supported" on QNX 8.0 | keep |
+| `-x` | QNX only: `TIMER_PRECISE` high-resolution sleeps instead of tick-rounded ones | off |
 | `-H` | Write the latency histogram (1 µs buckets) as CSV | off |
 
 Output is one CSV summary row, prefixed by `#` comment lines describing the platform and settings:
@@ -65,7 +66,7 @@ Linux,60000,...
 - `overflow`: samples of 10 ms or more (outside the histogram)
 - `overruns`: iterations that missed the next deadline entirely
 
-On QNX, timer expiry is rounded to the system clock period. Record the `clock_period_ns` line and, if needed, request a finer period with `-t` (for example `-t 100`).
+On QNX, timer expiry is rounded to the system clock period (1 ms on the Pi 5; `ClockPeriod()` cannot change it on QNX 8.0). The measured lateness then depends on the phase between the loop's deadlines and the tick, so it changes from run to run (seen: 44 to 984 µs) while staying within about 10 µs inside one run. Either use `-x` (`TIMER_PRECISE`) or compare jitter (max - min) rather than absolute lateness.
 
 ## Measurement protocol
 

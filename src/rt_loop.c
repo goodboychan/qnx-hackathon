@@ -43,6 +43,7 @@ struct config {
     int cpu;          /* CPU to pin to, -1 = no pinning */
     long work_us;     /* busy work per iteration, emulates a control step */
     long tick_us;     /* QNX only: system clock period to request, 0 = keep */
+    int precise;      /* QNX only: TIMER_PRECISE (high-resolution, not tick-rounded) sleeps */
     const char *hist_path; /* optional histogram CSV output */
 };
 
@@ -126,7 +127,7 @@ static void usage(const char *prog)
     fprintf(stderr,
             "usage: %s [-p period_us] [-d seconds] [-P prio] [-c cpu] [-w work_us]"
 #ifdef __QNX__
-            " [-t tick_us]"
+            " [-t tick_us] [-x]"
 #endif
             " [-H hist.csv]\n"
             "  -p  loop period in microseconds (default 1000)\n"
@@ -136,6 +137,7 @@ static void usage(const char *prog)
             "  -w  busy work per iteration in microseconds (default 0)\n"
 #ifdef __QNX__
             "  -t  request system clock period in microseconds (default: keep)\n"
+            "  -x  use TIMER_PRECISE high-resolution sleeps instead of tick-rounded ones\n"
 #endif
             "  -H  write the latency histogram (1 us buckets) as CSV\n",
             prog);
@@ -144,7 +146,7 @@ static void usage(const char *prog)
 static int parse_args(int argc, char **argv, struct config *cfg)
 {
     int opt;
-    while ((opt = getopt(argc, argv, "p:d:P:c:w:t:H:h")) != -1) {
+    while ((opt = getopt(argc, argv, "p:d:P:c:w:t:H:xh")) != -1) {
         switch (opt) {
         case 'p': cfg->period_us = atol(optarg); break;
         case 'd': cfg->duration_s = atol(optarg); break;
@@ -153,6 +155,7 @@ static int parse_args(int argc, char **argv, struct config *cfg)
         case 'w': cfg->work_us = atol(optarg); break;
         case 't': cfg->tick_us = atol(optarg); break;
         case 'H': cfg->hist_path = optarg; break;
+        case 'x': cfg->precise = 1; break;
         default: usage(argv[0]); return -1;
         }
     }
@@ -200,12 +203,26 @@ int main(int argc, char **argv)
     const int64_t iterations = cfg.duration_s * 1000000 / cfg.period_us;
     int64_t min_ns = INT64_MAX, max_ns = 0, sum_ns = 0, overflow = 0, overruns = 0, count = 0;
 
+    int sleep_flags = TIMER_ABSTIME;
+#ifdef __QNX__
+    /* Without TIMER_PRECISE, QNX rounds timer expiry to the system tick (1 ms by default). */
+    if (cfg.precise)
+        sleep_flags |= TIMER_PRECISE;
+#else
+    if (cfg.precise)
+        fprintf(stderr, "warning: -x is QNX-only, ignored\n");
+#endif
+
     int64_t deadline = now_ns() + period_ns;
     for (int64_t i = 0; i < iterations && !stop_requested; i++) {
         struct timespec ts = ns_to_ts(deadline);
         int rc;
-        while ((rc = clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &ts, NULL)) == EINTR && !stop_requested)
+        while ((rc = clock_nanosleep(CLOCK_MONOTONIC, sleep_flags, &ts, NULL)) == EINTR && !stop_requested)
             ;
+        if (rc != 0 && rc != EINTR) {
+            fprintf(stderr, "error: clock_nanosleep: %s\n", strerror(rc));
+            return 1;
+        }
         int64_t lat = now_ns() - deadline;
         if (lat < 0)
             lat = 0;
@@ -246,8 +263,8 @@ int main(int argc, char **argv)
                 pct_us[k] = b;
     }
 
-    printf("# period_us=%ld duration_s=%ld prio=%d cpu=%d work_us=%ld\n", cfg.period_us,
-           cfg.duration_s, cfg.priority, cfg.cpu, cfg.work_us);
+    printf("# period_us=%ld duration_s=%ld prio=%d cpu=%d work_us=%ld precise=%d\n", cfg.period_us,
+           cfg.duration_s, cfg.priority, cfg.cpu, cfg.work_us, cfg.precise);
     printf("os,samples,min_us,avg_us,p50_us,p99_us,p999_us,p9999_us,max_us,overflow,overruns\n");
     printf("%s,%" PRId64 ",%.3f,%.3f,%ld,%ld,%ld,%ld,%.3f,%" PRId64 ",%" PRId64 "\n", OS_NAME, count,
            min_ns / 1000.0, (double)sum_ns / count / 1000.0, pct_us[0], pct_us[1], pct_us[2], pct_us[3],
