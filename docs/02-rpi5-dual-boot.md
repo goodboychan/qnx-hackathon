@@ -130,7 +130,7 @@ Booting QNX from the SSD requires rebuilding the image with the BSP (`dtparam=pc
 
 **Symptom:** black HDMI, ACT LED solid, no Ethernet link, no DHCP lease. The QNX6 partitions are never mounted (their first 16 MB are unchanged after a boot attempt). Raspberry Pi OS boots fine on the same board.
 
-**Fix: in the QNX SD card's `config.txt`, change `kernel_address=0x8000000` to `kernel_address=0x80000`.** No bootloader rollback is needed.
+**Fix: in the QNX SD card's `config.txt`, change `kernel_address=0x8000000` to `kernel_address=0x80000`.** No bootloader rollback is needed; verified on the latest bootloader (2026-11-16).
 
 ```
 kernel=qnx_sdp.ifs
@@ -156,6 +156,7 @@ Bisect on a Pi 5 8 GB (rev d04170), QSTI 20260902 (20260606 behaves the same), w
 | 2026-06-29 | fails | |
 | 2026-08-12 | fails (also with `auto_initramfs=0`) | |
 | 2026-09-25 | fails | |
+| 2026-11-16 (latest) | | **boots**, same `rt_loop` latency (max 5.2 µs idle) |
 
 The firmware device tree handed to the OS is identical between 2026-05-26 and 2026-08-12 apart from version stamps (same `/memreserve/`), which also pointed away from memory-map theories. Two earlier guesses were wrong and are kept here for the record: the 2026-09-10 "secure RAM" change and the 2026-06-29 `auto_initramfs` change.
 
