@@ -23,7 +23,7 @@ The bootloader uses `BOOT_ORDER=0xf461`: with the SD card inserted the Pi boots 
 
 ![Tail latency, Linux stock vs PREEMPT_RT vs QNX 8.0](results/2026-11-25-capped/tail-latency.svg)
 
-Pi 5 at a fixed 1.5 GHz, both OSes on microSD, 1 ms `SCHED_FIFO` loop on CPU 3, 60 s per condition. Idle, all three stay under 9 µs (QNX 5.1 µs max). With the other three cores copying memory at 600 MB/s each, PREEMPT_RT is lowest (63 µs max), stock Linux and QNX are close (75 and 87 µs max, p99.99 59 and 52 µs). One run per condition so far; details and caveats in [results/](results/).
+Pi 5 at a fixed 1.5 GHz, both OSes on microSD, 1 ms `SCHED_FIFO` loop on CPU 3, 60 s per condition. Idle, all three stay under 9 µs (QNX 5.1 µs max). With the other three cores copying memory at 600 MB/s each, PREEMPT_RT is lowest (63 µs max), stock Linux and QNX are close (75 and 87 µs max, p99.99 59 and 52 µs). Kernel-heavy load on the other cores (pipe IPC, 20k UDP packets/s) disturbs the real-time core much less: all runs stay at or below 25 µs, with QNX lowest under network load (5.7 µs max). One run per condition so far; details and caveats in [results/](results/).
 
 ## Repository layout
 

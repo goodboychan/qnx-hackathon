@@ -69,6 +69,8 @@ for c in 0 1 2; do on -C $c ./memload -m 64 -d 63 -r 600 & done        # QNX
 
 Always cap the rate with `-r` (MB/s per instance): unthrottled, QNX copies about half as fast because its DRAM writes are slower ([membench results](../results/2026-11-25-membench/)), so the same program would load the bus less on QNX. The cap spins rather than sleeps, so the core stays fully busy.
 
+For kernel-heavy load, `kernload pipe -r N -c A,B` bounces messages between two processes over pipes, and `kernload udp` receives the datagrams sent by `build/udpblast <pi-ip> -r PPS` from another Linux machine (`make build/udpblast`). On QNX three concurrent pipe pairs top out at about 9 600 round trips/s each (the `pipe` resource manager serializes them), so cap at or below that for a like-for-like run.
+
 `dd if=/dev/zero of=/dev/null` is not a fair load: on QNX every write is a message to a resource manager, on Linux a system call.
 
 Output is one CSV summary row, prefixed by `#` comment lines describing the platform and settings:
