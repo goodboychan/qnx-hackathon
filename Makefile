@@ -36,6 +36,11 @@ build/qnx/tracker: $(TRACKER_COMMON) src/tracker/cam_qnx.c src/tracker/tracker.h
 	@mkdir -p $(dir $@)
 	qcc -Vgcc_ntoaarch64le $(CFLAGS) -o $@ $(TRACKER_COMMON) src/tracker/cam_qnx.c -lcamapi
 
+qnx: build/qnx/servod
+build/qnx/servod: src/servod/servod.c src/tracker/servo.c src/tracker/tracker.h
+	@mkdir -p $(dir $@)
+	qcc -Vgcc_ntoaarch64le $(CFLAGS) -o $@ src/servod/servod.c src/tracker/servo.c
+
 build/udpblast: tools/udpblast.c
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -o $@ $<

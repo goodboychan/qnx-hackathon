@@ -2,6 +2,8 @@
  * PCA9685 16-channel PWM driver over I2C, for hobby servos at 50 Hz.
  * QNX: the BSP I2C resource manager (/dev/i2cN) via devctl(DCMD_I2C_SEND).
  * Linux: i2c-dev (/dev/i2c-N) via ioctl(I2C_SLAVE) + write().
+ * If the device is a servod directory (/dev/servo), pulses are written as text to
+ * /dev/servo/pan and /dev/servo/tilt instead, and servod owns the I2C bus.
  *
  * Copyright 2026 Chanseok Kang
  * SPDX-License-Identifier: Apache-2.0
@@ -29,6 +31,7 @@
 #define SERVO_HZ 50
 
 static int fd = -1, slave = 0x40, dry = 1;
+static int servod_fd[2] = { -1, -1 }; /* /dev/servo/{pan,tilt} when going through servod */
 
 static int i2c_write(const uint8_t *buf, int len)
 {
@@ -64,6 +67,19 @@ int servo_open(const char *dev, int addr)
     dry = dev == NULL;
     if (dry)
         return 0;
+    if (strncmp(dev, "/dev/servo", 10) == 0) {
+        const char *names[2] = { "pan", "tilt" };
+        for (int i = 0; i < 2; i++) {
+            char path[128];
+            snprintf(path, sizeof path, "%s/%s", dev, names[i]);
+            servod_fd[i] = open(path, O_WRONLY);
+            if (servod_fd[i] < 0) {
+                perror(path);
+                return -1;
+            }
+        }
+        return 0;
+    }
     fd = open(dev, O_RDWR);
     if (fd < 0) {
         perror(dev);
@@ -90,6 +106,11 @@ int servo_open(const char *dev, int addr)
 
 int servo_set_us(int channel, int pulse_us)
 {
+    if (channel >= 0 && channel < 2 && servod_fd[channel] >= 0) {
+        char buf[16];
+        int n = snprintf(buf, sizeof buf, "%d", pulse_us);
+        return write(servod_fd[channel], buf, (size_t)n) == n ? 0 : errno;
+    }
     const int off = pulse_us * 4096 / (1000000 / SERVO_HZ);
     const uint8_t b[5] = { (uint8_t)(PCA_LED0_ON_L + 4 * channel), 0, 0, (uint8_t)(off & 0xff), (uint8_t)(off >> 8) };
     return i2c_write(b, 5);
@@ -97,6 +118,10 @@ int servo_set_us(int channel, int pulse_us)
 
 void servo_close(void)
 {
+    for (int i = 0; i < 2; i++)
+        if (servod_fd[i] >= 0)
+            close(servod_fd[i]);
+    servod_fd[0] = servod_fd[1] = -1;
     if (fd >= 0)
         close(fd);
     fd = -1;

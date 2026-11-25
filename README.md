@@ -1,24 +1,55 @@
 # QNX Hackathon: Real-Time Control on Raspberry Pi 5
 
-This project compares the camera → inference → servo control-loop latency of QNX 8.0 and Linux (including PREEMPT_RT) on a Raspberry Pi 5.
+A pan/tilt robot head (Nova) that tracks a target with a USB camera, and a measured answer to "how much does the OS matter?": the same control code and the same Raspberry Pi 5 running **QNX 8.0**, stock Linux and Linux PREEMPT_RT, compared under identical load.
 
-## Current setup
+## How this project uses QNX 8.0
 
-| Media | OS | Access |
+Everything below builds with the QNX SDP 8.0 toolchain and runs on the Pi 5 under QNX 8.0. Each row points at the QNX-specific code.
+
+| QNX feature | Where | What it does here |
 | --- | --- | --- |
-| microSD 128 GB | QNX SDP 8.0 Quick Start Target Image (rpi5, 2026-09-02) | `ssh qnxuser@qnxpi.local` |
-| NVMe SSD | Raspberry Pi OS (64-bit, Desktop) | `ssh <user>@rpi5-linux.local` |
+| High-resolution timers (`timer_create` + `timer_settime(TIMER_TOLERANCE)` before arming) | `src/rt_loop.c`, `main()`, the `cfg.precise` block | 1 kHz control-loop wake-ups within 5 µs; plain `clock_nanosleep()` is tick-aligned (1 ms) on QNX 8.0 |
+| Thread affinity `ThreadCtl(_NTO_TCTL_RUNMASK)`, syspage `_syspage_ptr`, `ClockPeriod()` | `src/rt_loop.c`, `pin_to_cpu()`, `print_platform()` | Pin the real-time thread to an isolated core, report the platform |
+| QNX Sensor Framework camera API (`camera_open`, `camera_start_viewfinder`, `frametimestamp`) | `src/tracker/cam_qnx.c` | USB webcam frames (camera unit 5) with monotonic capture timestamps |
+| Resource manager (`resmgr_attach`, `iofunc`, thread pool) | `src/servod/servod.c` | `/dev/servo/pan` and `/dev/servo/tilt`: servos as files, with a watchdog that parks them if the vision process dies |
+| BSP I2C resource manager (`devctl(DCMD_I2C_SEND)`) | `src/tracker/servo.c`, `i2c_write()` | Drive the PCA9685 servo controller |
+| Process isolation and restart | `tools/demo_failover.sh` | Kill the vision process; the servos stay safe and it comes back |
+| `on -C`, `slay`, `pidin`, QSTI on Pi 5 | `tools/run_suite.sh`, `docs/` | Benchmark orchestration on the target |
 
-The bootloader uses `BOOT_ORDER=0xf461`: with the SD card inserted the Pi boots QNX; without it, it boots Linux from the SSD.
+Things we found about QNX on the Pi 5 along the way, with fixes or workarounds:
 
-## Guides
+- The Quick Start image does not boot with Pi 5 bootloaders from September 2026 on; rolling back to 2026-05-26 fixes it. Likely cause in the open-source BSP startup code ([docs/02, known issue](docs/02-rpi5-dual-boot.md#known-issue-qsti-does-not-boot-with-newer-pi-5-bootloaders)).
+- QNX's default `memset` is 8× slower than its NEON variant; `LIBC_STRINGS=aarch64_neon` selects it ([membench](results/2026-11-25-membench/)).
+- The firmware runs QNX at 2.4 GHz for the first 60 s after boot, then 1.5 GHz; `initial_turbo=0` makes the clock predictable.
 
-1. [Host and QNX SDP setup](docs/01-host-sdp-setup.md): WSL2 host, myQNX license, QNX Software Center, SDP 8.0.5, Hailo package check, toolchain check
-2. [Pi 5 dual boot (Linux on SSD + QNX on SD)](docs/02-rpi5-dual-boot.md): Raspberry Pi OS on the SSD, boot order, building and flashing the QNX image
-3. [Inference, camera and actuator setup](docs/03-hardware-inference.md): path A (TFLite on the Pi 5 CPU) / path B (OpenMV offload), PCA9685 servos, wiring
-4. [QNX vs Linux comparison plan](docs/04-comparison-plan.md): test conditions, PREEMPT_RT kernel, fairness controls
-5. [Latency benchmark](docs/05-latency-benchmark.md): `rt_loop` build and run, QNX-specific code, serial console capture
-6. [Tracker](docs/06-tracker.md): USB webcam → detect → PCA9685 servos, with per-stage timing on QNX and Linux
+## Build and run
+
+| | |
+| --- | --- |
+| QNX version | QNX SDP 8.0.5 (QNX 8.0.0 kernel), Quick Start Target Image for Raspberry Pi 5 (20260902) |
+| Target | Raspberry Pi 5 Model B, 8 GB, booting from microSD |
+| Toolchain | `qcc -Vgcc_ntoaarch64le` (GCC 12.2.0) on an x86_64 Linux host; SDP packages `com.qnx.qnx800.target.sf.camapi` and `com.qnx.qnx800.target.bsp.i2c` for the camera and I2C headers |
+| Linux comparison | Raspberry Pi OS trixie, kernel 6.18.60 (stock) and 6.18.65 PREEMPT_RT, GCC 14.2 |
+
+```bash
+# On the SDP host
+source ~/qnx800/qnxsdp-env.sh
+make qnx                                   # build/qnx/{rt_loop,tracker,servod,memload,kernload,membench,cpufreq}
+scp build/qnx/* qnxuser@<pi>:~/bin/
+
+# On the Pi (QNX)
+sudo ~/bin/rt_loop -p 1000 -d 60 -P 80 -c 3 -x          # 1 kHz loop latency, high-resolution timer
+sudo ~/bin/servod -i /dev/i2c1 -t 300 &                 # servos as /dev/servo/{pan,tilt}
+echo 90d > /dev/servo/pan                               # move the pan servo to 90 degrees
+sudo ~/bin/tracker -u 5 -P 60 -i /dev/servo -t 60       # USB camera -> detect -> servos, with stage timing
+sudo sh demo_failover.sh /dev/i2c1 15 300               # crash the vision process, watch it recover
+
+# On Linux (same sources)
+make                                       # build/linux/...
+sudo ./build/linux/rt_loop -p 1000 -d 60 -P 80 -c 3
+```
+
+Full setup, from the QNX license to flashing the SD card: [docs/01](docs/01-host-sdp-setup.md) and [docs/02](docs/02-rpi5-dual-boot.md). Benchmark details: [docs/05](docs/05-latency-benchmark.md). Tracker: [docs/06](docs/06-tracker.md).
 
 ## Results so far
 
@@ -36,20 +67,41 @@ QNX 8.0 vs Linux (stock and PREEMPT_RT) on the same Pi 5 at a fixed 1.5 GHz: a 1
 
 QNX has the shortest and most repeatable worst case in every condition; Linux has the lower median under memory and IPC load. Details, percentiles and caveats: [results/2026-11-25-suite](results/2026-11-25-suite/).
 
+## Hardware
+
+| Part | Notes |
+| --- | --- |
+| Raspberry Pi 5 8 GB | Two microSD cards: QNX 8.0 QSTI and Raspberry Pi OS (swap to switch OS) |
+| USB webcam | Logitech C922 for now (camera unit 5 on QNX, `/dev/video0` on Linux); Nova's eye camera later |
+| PCA9685 servo driver + pan/tilt servos | Nova's head; separate 5–6 V servo supply |
+| 5 V / 4 A USB-C supply | A 5 V / 3 A PD charger undervolted the board |
+
+## Guides
+
+1. [Host and QNX SDP setup](docs/01-host-sdp-setup.md): WSL2 host, myQNX license, QNX Software Center, SDP 8.0.5, toolchain check
+2. [Pi 5 setup: Linux and QNX boot media](docs/02-rpi5-dual-boot.md): Raspberry Pi OS, building and flashing the QNX image, the bootloader known issue
+3. [Inference, camera and actuator setup](docs/03-hardware-inference.md): camera options, PCA9685 servos, wiring
+4. [QNX vs Linux comparison plan](docs/04-comparison-plan.md): test conditions, PREEMPT_RT kernel, fairness controls
+5. [Latency benchmark](docs/05-latency-benchmark.md): `rt_loop`, QNX timers, background loads, serial console capture
+6. [Tracker](docs/06-tracker.md): USB webcam → detect → servos, with per-stage timing on QNX and Linux
+
 ## Repository layout
 
 | Path | Contents |
 | --- | --- |
 | `src/rt_loop.c` | Periodic real-time loop latency benchmark (QNX 8.0 and Linux from one source) |
-| `src/tracker/` | Camera → detect → servo pipeline with per-stage timing (QNX camera API / Linux V4L2, PCA9685 over I2C) |
+| `src/tracker/` | Camera → detect → servo pipeline with per-stage timing (QNX camera API / Linux V4L2, PCA9685 over I2C or via servod) |
+| `src/servod/` | QNX resource manager exposing the servos as `/dev/servo/{pan,tilt}`, with a safety watchdog |
 | `src/memload.c`, `src/kernload.c`, `src/membench.c`, `src/cpufreq.c` | Background loads and measurement helpers |
 | `Makefile` | `make` for Linux, `make qnx` for QNX 8.0 aarch64le |
-| `tools/uart-capture.ps1` | Serial console capture through a Raspberry Pi Debug Probe (Windows) |
+| `tools/run_suite.sh` | Automated latency suite (idle, memory, pipe IPC, UDP) |
+| `tools/demo_failover.sh` | Fault-isolation demo on QNX |
+| `tools/udpblast.c` | Fixed-rate UDP traffic generator for the network load |
 | `tools/build-rt-kernel.sh`, `tools/install-rt-kernel.sh` | Build a Pi 5 PREEMPT_RT kernel and install it next to the stock kernel |
 | `tools/plot_latency.py` | Tail-latency plot (SVG) from `rt_loop` histograms |
+| `tools/uart-capture.ps1` | Serial console capture through a Raspberry Pi Debug Probe (Windows) |
 | `results/` | Raw histograms, plots and run notes, one folder per run set |
 | `docs/` | Setup guides and the experiment plan |
-
 
 ## License
 
