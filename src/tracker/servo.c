@@ -1,0 +1,103 @@
+/*
+ * PCA9685 16-channel PWM driver over I2C, for hobby servos at 50 Hz.
+ * QNX: the BSP I2C resource manager (/dev/i2cN) via devctl(DCMD_I2C_SEND).
+ * Linux: i2c-dev (/dev/i2c-N) via ioctl(I2C_SLAVE) + write().
+ *
+ * Copyright 2026 Chanseok Kang
+ * SPDX-License-Identifier: Apache-2.0
+ */
+#include <errno.h>
+#include <fcntl.h>
+#include <stdio.h>
+#include <string.h>
+#include <unistd.h>
+
+#include "tracker.h"
+
+#ifdef __QNX__
+#include <devctl.h>
+#include <hw/i2c.h>
+#else
+#include <linux/i2c-dev.h>
+#include <sys/ioctl.h>
+#endif
+
+#define PCA_MODE1 0x00
+#define PCA_PRESCALE 0xFE
+#define PCA_LED0_ON_L 0x06
+#define PCA_OSC_HZ 25000000
+#define SERVO_HZ 50
+
+static int fd = -1, slave = 0x40, dry = 1;
+
+static int i2c_write(const uint8_t *buf, int len)
+{
+    if (dry)
+        return 0;
+#ifdef __QNX__
+    struct {
+        i2c_send_t hdr;
+        uint8_t data[8];
+    } msg;
+    if (len > (int)sizeof msg.data)
+        return EINVAL;
+    msg.hdr.slave.addr = (uint32_t)slave;
+    msg.hdr.slave.fmt = I2C_ADDRFMT_7BIT;
+    msg.hdr.len = (uint32_t)len;
+    msg.hdr.stop = 1;
+    memcpy(msg.data, buf, (size_t)len);
+    return devctl(fd, DCMD_I2C_SEND, &msg, sizeof msg.hdr + (size_t)len, NULL);
+#else
+    return write(fd, buf, (size_t)len) == len ? 0 : errno;
+#endif
+}
+
+static int reg_write(uint8_t reg, uint8_t val)
+{
+    const uint8_t b[2] = { reg, val };
+    return i2c_write(b, 2);
+}
+
+int servo_open(const char *dev, int addr)
+{
+    slave = addr;
+    dry = dev == NULL;
+    if (dry)
+        return 0;
+    fd = open(dev, O_RDWR);
+    if (fd < 0) {
+        perror(dev);
+        return -1;
+    }
+#ifndef __QNX__
+    if (ioctl(fd, I2C_SLAVE, addr) < 0) {
+        perror("I2C_SLAVE");
+        return -1;
+    }
+#endif
+    const uint8_t prescale = (uint8_t)(PCA_OSC_HZ / (4096.0 * SERVO_HZ) + 0.5) - 1;
+    int rc = reg_write(PCA_MODE1, 0x10);          /* sleep, so the prescaler can be set */
+    rc = rc ? rc : reg_write(PCA_PRESCALE, prescale);
+    rc = rc ? rc : reg_write(PCA_MODE1, 0x20);    /* wake, register auto-increment */
+    usleep(1000);                                 /* oscillator start-up (500 us) */
+    rc = rc ? rc : reg_write(PCA_MODE1, 0xA0);    /* restart PWM channels */
+    if (rc) {
+        fprintf(stderr, "PCA9685 init at 0x%02x on %s failed: %s\n", addr, dev, strerror(rc));
+        return -1;
+    }
+    return 0;
+}
+
+int servo_set_us(int channel, int pulse_us)
+{
+    const int off = pulse_us * 4096 / (1000000 / SERVO_HZ);
+    const uint8_t b[5] = { (uint8_t)(PCA_LED0_ON_L + 4 * channel), 0, 0, (uint8_t)(off & 0xff), (uint8_t)(off >> 8) };
+    return i2c_write(b, 5);
+}
+
+void servo_close(void)
+{
+    if (fd >= 0)
+        close(fd);
+    fd = -1;
+}

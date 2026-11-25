@@ -1,0 +1,216 @@
+/*
+ * tracker: point a pan/tilt head at the brightest spot in a USB webcam image, and time
+ * every stage of the loop on QNX 8.0 or Linux from one source.
+ *
+ * Per frame:  capture (driver timestamp) -> callback (frame handed to us)
+ *             -> detect (luma centroid of the brightest pixels) -> servo command written.
+ * At the end it prints percentiles of each stage, the end-to-end capture->servo latency
+ * and the frame-interval jitter; -o writes one CSV row per frame.
+ *
+ *   tracker [-d /dev/video0] [-u 5] [-W 640] [-H 480] [-t seconds] [-P prio]
+ *           [-i /dev/i2c1] [-a 0x40] [-k gain] [-T threshold] [-o frames.csv]
+ *   Without -i the servos are not driven (dry run); everything else still runs.
+ *
+ * Copyright 2026 Chanseok Kang
+ * SPDX-License-Identifier: Apache-2.0
+ */
+#include <errno.h>
+#include <pthread.h>
+#include <sched.h>
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#include <unistd.h>
+
+#include "tracker.h"
+
+#define MAX_FRAMES 100000
+#define PAN_CH 0
+#define TILT_CH 1
+
+struct sample {
+    int64_t cap, cb, det, servo; /* CLOCK_MONOTONIC ns */
+    float cx, cy;                /* target in [-0.5, 0.5], NaN if none */
+    int pan_us, tilt_us;
+};
+
+static struct sample *log_;
+static int nframes;
+static volatile int stop;
+static int prio = 0, threshold = 230;
+static double gain = 300.0; /* servo microseconds per unit of normalized error */
+static double pan_us = 1500, tilt_us = 1500;
+
+int64_t now_ns(void)
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (int64_t)ts.tv_sec * 1000000000LL + ts.tv_nsec;
+}
+
+static void on_signal(int s)
+{
+    (void)s;
+    stop = 1;
+}
+
+/* Centroid of pixels at or above the threshold, sampled every 4th pixel and row. */
+static int detect(const struct frame *f, float *cx, float *cy)
+{
+    long sx = 0, sy = 0, n = 0;
+    for (int y = 0; y < f->height; y += 4) {
+        const uint8_t *row = f->y + (long)y * f->stride;
+        for (int x = 0; x < f->width; x += 4)
+            if (row[(long)x * f->step] >= threshold) {
+                sx += x;
+                sy += y;
+                n++;
+            }
+    }
+    if (n < 4)
+        return 0;
+    *cx = (float)sx / n / f->width - 0.5f;
+    *cy = (float)sy / n / f->height - 0.5f;
+    return 1;
+}
+
+static double clamp(double v, double lo, double hi)
+{
+    return v < lo ? lo : v > hi ? hi : v;
+}
+
+static void on_frame(const struct frame *f, void *arg)
+{
+    (void)arg;
+    static int prio_set;
+    if (prio > 0 && !prio_set) { /* run the whole pipeline at real-time priority */
+        struct sched_param sp = { .sched_priority = prio };
+        int rc = pthread_setschedparam(pthread_self(), SCHED_FIFO, &sp);
+        if (rc)
+            fprintf(stderr, "warning: SCHED_FIFO %d: %s\n", prio, strerror(rc));
+        prio_set = 1;
+    }
+    if (nframes >= MAX_FRAMES)
+        return;
+    struct sample *s = &log_[nframes];
+    s->cap = f->t_capture_ns;
+    s->cb = now_ns();
+
+    float cx = 0, cy = 0;
+    int found = detect(f, &cx, &cy);
+    s->det = now_ns();
+
+    if (found) { /* proportional step toward the target (camera moves with the head) */
+        pan_us = clamp(pan_us - gain * cx, 600, 2400);
+        tilt_us = clamp(tilt_us + gain * cy, 600, 2400);
+    }
+    servo_set_us(PAN_CH, (int)pan_us);
+    servo_set_us(TILT_CH, (int)tilt_us);
+    s->servo = now_ns();
+    s->cx = found ? cx : 0.0f / 0.0f;
+    s->cy = found ? cy : 0.0f / 0.0f;
+    s->pan_us = (int)pan_us;
+    s->tilt_us = (int)tilt_us;
+    nframes++;
+}
+
+static int cmp_i64(const void *a, const void *b)
+{
+    int64_t x = *(const int64_t *)a, y = *(const int64_t *)b;
+    return (x > y) - (x < y);
+}
+
+static void report(const char *name, int64_t *v, int n)
+{
+    if (n <= 0)
+        return;
+    qsort(v, (size_t)n, sizeof *v, cmp_i64);
+    double sum = 0;
+    for (int i = 0; i < n; i++)
+        sum += v[i];
+#define P(q) (v[(int)((q) * (n - 1))] / 1000.0)
+    printf("%-22s %8.1f %8.1f %8.1f %8.1f %8.1f %8.1f\n", name, v[0] / 1000.0, sum / n / 1000.0, P(0.5), P(0.99),
+           P(0.999), v[n - 1] / 1000.0);
+#undef P
+}
+
+int main(int argc, char **argv)
+{
+    const char *cam_dev = NULL, *i2c_dev = NULL, *csv = NULL;
+    int unit = 5, width = 640, height = 480, addr = 0x40, opt;
+    double seconds = 30;
+    while ((opt = getopt(argc, argv, "d:u:W:H:t:P:i:a:k:T:o:h")) != -1) {
+        switch (opt) {
+        case 'd': cam_dev = optarg; break;
+        case 'u': unit = atoi(optarg); break;
+        case 'W': width = atoi(optarg); break;
+        case 'H': height = atoi(optarg); break;
+        case 't': seconds = atof(optarg); break;
+        case 'P': prio = atoi(optarg); break;
+        case 'i': i2c_dev = optarg; break;
+        case 'a': addr = (int)strtol(optarg, NULL, 0); break;
+        case 'k': gain = atof(optarg); break;
+        case 'T': threshold = atoi(optarg); break;
+        case 'o': csv = optarg; break;
+        default:
+            fprintf(stderr,
+                    "usage: %s [-d /dev/videoN (Linux)] [-u camera_unit (QNX, 5=USB)] [-W w] [-H h] [-t s] [-P prio]\n"
+                    "          [-i i2c_dev] [-a pca9685_addr] [-k gain] [-T luma_threshold] [-o frames.csv]\n",
+                    argv[0]);
+            return 2;
+        }
+    }
+    log_ = calloc(MAX_FRAMES, sizeof *log_);
+    if (!log_ || cam_open(cam_dev, unit, width, height) != 0)
+        return 1;
+    if (servo_open(i2c_dev, addr) != 0)
+        return 1;
+    servo_set_us(PAN_CH, 1500);
+    servo_set_us(TILT_CH, 1500);
+    printf("# %s, servos: %s, prio %d, %.0f s\n", cam_describe(), i2c_dev ? i2c_dev : "dry run", prio, seconds);
+
+    signal(SIGINT, on_signal);
+    signal(SIGTERM, on_signal);
+    signal(SIGALRM, on_signal);
+    alarm((unsigned)seconds);
+    cam_run(on_frame, NULL, &stop);
+    cam_close();
+    servo_close();
+
+    int n = nframes, found = 0;
+    int64_t *v = malloc(sizeof(int64_t) * (size_t)(n > 0 ? n : 1));
+    printf("frames %d (%.1f fps)\n", n, n / seconds);
+    printf("%-22s %8s %8s %8s %8s %8s %8s   (microseconds)\n", "stage", "min", "avg", "p50", "p99", "p99.9", "max");
+#define STAGE(name, a, b)                                                                                              \
+    do {                                                                                                               \
+        for (int i = 0; i < n; i++)                                                                                    \
+            v[i] = log_[i].b - log_[i].a;                                                                              \
+        report(name, v, n);                                                                                            \
+    } while (0)
+    STAGE("capture -> callback", cap, cb);
+    STAGE("callback -> detected", cb, det);
+    STAGE("detected -> servo", det, servo);
+    STAGE("capture -> servo", cap, servo);
+#undef STAGE
+    for (int i = 1; i < n; i++)
+        v[i - 1] = log_[i].cap - log_[i - 1].cap;
+    report("frame interval", v, n - 1);
+    for (int i = 0; i < n; i++)
+        found += log_[i].cx == log_[i].cx;
+    printf("target found in %d of %d frames\n", found, n);
+
+    if (csv) {
+        FILE *fp = fopen(csv, "w");
+        if (fp) {
+            fprintf(fp, "frame,capture_ns,callback_ns,detected_ns,servo_ns,cx,cy,pan_us,tilt_us\n");
+            for (int i = 0; i < n; i++)
+                fprintf(fp, "%d,%lld,%lld,%lld,%lld,%.4f,%.4f,%d,%d\n", i, (long long)log_[i].cap,
+                        (long long)log_[i].cb, (long long)log_[i].det, (long long)log_[i].servo, log_[i].cx,
+                        log_[i].cy, log_[i].pan_us, log_[i].tilt_us);
+            fclose(fp);
+        }
+    }
+    return 0;
+}

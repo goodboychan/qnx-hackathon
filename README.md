@@ -18,6 +18,7 @@ The bootloader uses `BOOT_ORDER=0xf461`: with the SD card inserted the Pi boots 
 3. [Inference, camera and actuator setup](docs/03-hardware-inference.md): path A (TFLite on the Pi 5 CPU) / path B (OpenMV offload), PCA9685 servos, wiring
 4. [QNX vs Linux comparison plan](docs/04-comparison-plan.md): test conditions, PREEMPT_RT kernel, fairness controls
 5. [Latency benchmark](docs/05-latency-benchmark.md): `rt_loop` build and run, QNX-specific code, serial console capture
+6. [Tracker](docs/06-tracker.md): USB webcam → detect → PCA9685 servos, with per-stage timing on QNX and Linux
 
 ## Results so far
 
@@ -30,6 +31,8 @@ Pi 5 at a fixed 1.5 GHz, both OSes on microSD, 1 ms `SCHED_FIFO` loop on CPU 3, 
 | Path | Contents |
 | --- | --- |
 | `src/rt_loop.c` | Periodic real-time loop latency benchmark (QNX 8.0 and Linux from one source) |
+| `src/tracker/` | Camera → detect → servo pipeline with per-stage timing (QNX camera API / Linux V4L2, PCA9685 over I2C) |
+| `src/memload.c`, `src/kernload.c`, `src/membench.c`, `src/cpufreq.c` | Background loads and measurement helpers |
 | `Makefile` | `make` for Linux, `make qnx` for QNX 8.0 aarch64le |
 | `tools/uart-capture.ps1` | Serial console capture through a Raspberry Pi Debug Probe (Windows) |
 | `tools/build-rt-kernel.sh`, `tools/install-rt-kernel.sh` | Build a Pi 5 PREEMPT_RT kernel and install it next to the stock kernel |

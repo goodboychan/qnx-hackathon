@@ -24,6 +24,18 @@ build/qnx/%: src/%.c
 
 build/qnx/kernload: QNX_LIBS = -lsocket
 
+TRACKER_COMMON := src/tracker/tracker.c src/tracker/servo.c
+linux: build/linux/tracker
+qnx: build/qnx/tracker
+
+build/linux/tracker: $(TRACKER_COMMON) src/tracker/cam_v4l2.c src/tracker/tracker.h
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -o $@ $(TRACKER_COMMON) src/tracker/cam_v4l2.c -lpthread
+
+build/qnx/tracker: $(TRACKER_COMMON) src/tracker/cam_qnx.c src/tracker/tracker.h
+	@mkdir -p $(dir $@)
+	qcc -Vgcc_ntoaarch64le $(CFLAGS) -o $@ $(TRACKER_COMMON) src/tracker/cam_qnx.c -lcamapi
+
 build/udpblast: tools/udpblast.c
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -o $@ $<
