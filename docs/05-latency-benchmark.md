@@ -63,9 +63,11 @@ The summary row also reports jitter above the run's minimum (`jit_p999_us`, `jit
 `memload` copies between two large buffers in user space with no system calls, so it loads the caches and memory bus the same way on both OSes. Pin one copy per busy CPU:
 
 ```bash
-for c in 0 1 2; do taskset -c $c ./memload -m 64 -d 33 & done   # Linux
-for c in 0 1 2; do on -C $c ./memload -m 64 -d 33 & done        # QNX
+for c in 0 1 2; do taskset -c $c ./memload -m 64 -d 63 -r 600 & done   # Linux
+for c in 0 1 2; do on -C $c ./memload -m 64 -d 63 -r 600 & done        # QNX
 ```
+
+Always cap the rate with `-r` (MB/s per instance): unthrottled, QNX copies about half as fast because its DRAM writes are slower ([membench results](../results/2026-11-25-membench/)), so the same program would load the bus less on QNX. The cap spins rather than sleeps, so the core stays fully busy.
 
 `dd if=/dev/zero of=/dev/null` is not a fair load: on QNX every write is a message to a resource manager, on Linux a system call.
 
@@ -85,7 +87,7 @@ Linux,60000,...
 
 ## Measurement protocol
 
-Follow the fairness controls in [the comparison plan](04-comparison-plan.md): fixed CPU clock, active cooling, identical background load, console boot on Linux, and the same options on every OS. Run each condition at least three times and keep the histogram CSVs.
+Follow the fairness controls in [the comparison plan](04-comparison-plan.md): fixed CPU clock (`arm_freq=1500` on both SD cards and `initial_turbo=0` on QNX; verify with `cpufreq`), active cooling, identical background load, console boot on Linux, and the same options on every OS. Run each condition at least three times and keep the histogram CSVs.
 
 ## Serial console capture
 

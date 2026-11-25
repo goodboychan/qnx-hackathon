@@ -1,5 +1,7 @@
 # QNX 8.0 vs Linux at a fixed 1.5 GHz (2026-11-25)
 
+> **Superseded by [`2026-11-25-capped`](../2026-11-25-capped/).** Uncapped `memload` put about half as much memory traffic on QNX as on Linux, and Linux booted from NVMe with the M.2 HAT attached.
+
 All three OS conditions on the same Raspberry Pi 5 with the same clock, load and command. **Still preliminary**: 30 s runs (30 000 samples), one run per condition, no active cooler (SoC stayed at or below 62 °C, `get_throttled` 0x0).
 
 ![Tail latency of a 1 ms SCHED_FIFO loop: Linux stock, Linux PREEMPT_RT, QNX 8.0](tail-latency.svg)
