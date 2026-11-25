@@ -8,9 +8,10 @@ Each run set lives in its own dated folder with the raw `rt_loop` histograms (CS
 | 2026-11-25 | [qnx-prelim](2026-11-25-qnx-prelim/) | QNX 8.0 | Smoke test: 30 s runs, 1.5 GHz, `memload` load |
 | 2026-11-25 | [1500mhz](2026-11-25-1500mhz/) | Linux stock, Linux PREEMPT_RT, QNX 8.0 | 1.5 GHz, uncapped `memload`, 30 s; superseded (unequal load) |
 | 2026-11-25 | [membench](2026-11-25-membench/) | Linux, QNX | Memory bandwidth: why `memload` is slower on QNX |
-| 2026-11-25 | [capped](2026-11-25-capped/) | Linux stock, Linux PREEMPT_RT, QNX 8.0 | **Reference, memory load**: 1.5 GHz, SD boot, no HAT, `memload` capped at 600 MB/s, 60 s |
-| 2026-11-25 | [kernel-load](2026-11-25-kernel-load/) | Linux stock, Linux PREEMPT_RT, QNX 8.0 | **Reference, kernel load**: pipe IPC and 10k/20k pps UDP, same setup, 60 s |
+| 2026-11-25 | [capped](2026-11-25-capped/) | Linux stock, Linux PREEMPT_RT, QNX 8.0 | Memory load capped at 600 MB/s, 60 s single runs |
+| 2026-11-25 | [kernel-load](2026-11-25-kernel-load/) | Linux stock, Linux PREEMPT_RT, QNX 8.0 | Pipe IPC and 10k/20k pps UDP, 60 s single runs |
+| 2026-11-25 | [**suite**](2026-11-25-suite/) | Linux stock, Linux PREEMPT_RT, QNX 8.0 | **Main result**: 4 loads × 5 min × 3 runs, 1.5 GHz, SD boot |
 
-Use the `capped` set: same clock, same boot media and the same memory traffic on both OSes. Earlier sets are kept for the record.
+Use the `suite` set. The 60 s sets before it are smoke tests kept for the record; their single-run maxima are noisier (for example QNX memory load 86.7 µs in `capped`, 59 to 63 µs across the three 5-minute suite runs).
 
 Plots are made with `tools/plot_latency.py` (Python standard library only).

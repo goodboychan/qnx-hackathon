@@ -22,9 +22,19 @@ The bootloader uses `BOOT_ORDER=0xf461`: with the SD card inserted the Pi boots 
 
 ## Results so far
 
-![Tail latency, Linux stock vs PREEMPT_RT vs QNX 8.0](results/2026-11-25-capped/tail-latency.svg)
+QNX 8.0 vs Linux (stock and PREEMPT_RT) on the same Pi 5 at a fixed 1.5 GHz: a 1 ms `SCHED_FIFO` loop on CPU 3 while CPUs 0 to 2 run a background load, 5 minutes × 3 runs per condition (900 000 wake-ups each).
 
-Pi 5 at a fixed 1.5 GHz, both OSes on microSD, 1 ms `SCHED_FIFO` loop on CPU 3, 60 s per condition. Idle, all three stay under 9 µs (QNX 5.1 µs max). With the other three cores copying memory at 600 MB/s each, PREEMPT_RT is lowest (63 µs max), stock Linux and QNX are close (75 and 87 µs max, p99.99 59 and 52 µs). Kernel-heavy load on the other cores (pipe IPC, 20k UDP packets/s) disturbs the real-time core much less: all runs stay at or below 25 µs, with QNX lowest under network load (5.7 µs max). One run per condition so far; details and caveats in [results/](results/).
+![Idle and memory load](results/2026-11-25-suite/tail-latency-cpu-memory.svg)
+
+![Pipe IPC and UDP load](results/2026-11-25-suite/tail-latency-kernel.svg)
+
+| Worst wake-up per run (µs) | idle | memory 3 × 600 MB/s | pipe IPC | UDP 20k pps |
+| --- | --- | --- | --- | --- |
+| Linux stock | 13 / 12 / 13 | 93 / 71 / 83 | 13 / 13 / 16 | 15 / 12 / 15 |
+| Linux PREEMPT_RT | 13 / 12 / 10 | 61 / 65 / 102 | 16 / 15 / 14 | 13 / 9 / 13 |
+| **QNX 8.0** | **5 / 5 / 5** | **61 / 63 / 59** | **11 / 8 / 8** | **8 / 6 / 6** |
+
+QNX has the shortest and most repeatable worst case in every condition; Linux has the lower median under memory and IPC load. Details, percentiles and caveats: [results/2026-11-25-suite](results/2026-11-25-suite/).
 
 ## Repository layout
 
