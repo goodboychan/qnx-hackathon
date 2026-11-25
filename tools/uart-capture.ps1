@@ -39,7 +39,12 @@ if (-not $Port) {
 $sp = New-Object System.IO.Ports.SerialPort $Port, $Baud, ([System.IO.Ports.Parity]::None), 8, ([System.IO.Ports.StopBits]::One)
 $sp.ReadTimeout = 500
 $sp.NewLine = "`n"
-$sp.Open()
+try {
+    $sp.Open()
+} catch {
+    Write-Error "Cannot open ${Port}: $($_.Exception.Message) (is the adapter plugged in, or is another program using the port?)"
+    exit 1
+}
 Write-Host "Capturing $Port @ $Baud -> $Out (Ctrl+C to stop)"
 Add-Content -Path $Out -Value ("==== capture start {0:yyyy-MM-dd HH:mm:ss} {1} @ {2} ====" -f (Get-Date), $Port, $Baud)
 
