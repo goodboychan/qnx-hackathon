@@ -158,6 +158,8 @@ Bisect on a Pi 5 8 GB (rev d04170), QSTI 20260902 (20260606 behaves the same), w
 | 2026-09-25 | fails | |
 | 2026-11-16 (latest) | | **boots**, same `rt_loop` latency (max 5.2 µs idle) |
 
+Reported upstream as [qnx/bsp_raspberrypi-bcm2712-rpi5#4](https://github.com/qnx/bsp_raspberrypi-bcm2712-rpi5/pull/4), which documents the constraint next to the BSP's boot instructions.
+
 The firmware device tree handed to the OS is identical between 2026-05-26 and 2026-08-12 apart from version stamps (same `/memreserve/`), which also pointed away from memory-map theories. Two earlier guesses were wrong and are kept here for the record: the 2026-09-10 "secure RAM" change and the 2026-06-29 `auto_initramfs` change.
 
 **Console:** QNX startup prints to UART10 (`0x107d001000`), the 3-pin debug connector between the HDMI ports, not GPIO 14/15. Use a Raspberry Pi Debug Probe on that connector to see boot messages.
