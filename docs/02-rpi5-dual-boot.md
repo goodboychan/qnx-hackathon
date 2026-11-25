@@ -132,10 +132,12 @@ Booting QNX from the SSD requires rebuilding the image with the BSP (`dtparam=pc
 
 | Bootloader (EEPROM) | QSTI 20260606 | QSTI 20260902 |
 | --- | --- | --- |
-| 2026-09-25 | fails | fails |
 | **2026-05-26** | **boots** | **boots** |
+| 2026-06-17, 06-29, 08-04 | not tested yet | not tested yet |
+| 2026-08-12 | | fails (also with `auto_initramfs=0`) |
+| 2026-09-25 | fails | fails |
 
-Tested on a Pi 5 8 GB (rev d04170) with a 5 V / 4 A supply. 2026-10-30 also failed, but only under an undervolting supply.
+Tested on a Pi 5 8 GB (rev d04170) with a 5 V / 4 A supply. 2026-10-30 also failed, but only under an undervolting supply. The breaking change is therefore in one of the releases from 2026-06-17 to 2026-08-12.
 
 **Workaround:** roll the bootloader back to 2026-05-26 and freeze it.
 
@@ -149,7 +151,11 @@ vcgencmd bootloader_version                          # 2026/05/26
 
 Add `FREEZE_VERSION=1` with `sudo rpi-eeprom-config --edit` **before** the `-f` update (an `--edit` after it replaces the pending image). Without it, `apt full-upgrade` may update the bootloader again.
 
-**Likely cause (unconfirmed):** the QNX startup code hard-codes the RAM map. [`bcm2712_init_raminfo.c`](https://github.com/qnx/bsp_raspberrypi-bcm2712-rpi5/blob/main/src/hardware/startup/boards/bcm/bcm2712/bcm2712_init_raminfo.c) only avoids the first 512 KB and the VideoCore memory, and does not read the firmware device tree's `/memreserve/` entries (the generic `init_raminfo_fdt()` in the same library does). Bootloader 2026-09-10 moved the crypto functions into a protected RAM region; if that region falls inside the RAM QNX hands out, QNX faults right after startup. Bisecting 2026-08-12 vs 2026-09-10 would confirm it.
+**Cause: not found yet.** Ruled out so far:
+- The bootloader 2026-09-10 "crypto functions in secure RAM" change (an earlier guess, since QNX startup hard-codes the RAM map in [`bcm2712_init_raminfo.c`](https://github.com/qnx/bsp_raspberrypi-bcm2712-rpi5/blob/main/src/hardware/startup/boards/bcm/bcm2712/bcm2712_init_raminfo.c)): 2026-08-12 already fails.
+- The 2026-06-29 `auto_initramfs` change: 2026-08-12 still fails with `auto_initramfs=0` in the QNX `config.txt`.
+
+Remaining candidates between 2026-05-26 and 2026-08-12 include the 2026-08-04 mailbox changes (`arm_mbox`, `arm_2712` latch handling), which QNX startup uses early for the clock rate, VideoCore memory, command line and board revision, and the RP1 firmware updates. Next: bisect 2026-06-29 / 2026-08-04 and read the boot log on the UART10 debug connector. `tools/bl_switch.sh` switches bootloaders and saves the firmware device tree for each version.
 
 **Console:** QNX startup prints to UART10 (`0x107d001000`), the 3-pin debug connector between the HDMI ports, not GPIO 14/15. Use a Raspberry Pi Debug Probe on that connector to see boot messages.
 

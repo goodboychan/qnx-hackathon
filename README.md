@@ -18,7 +18,7 @@ Everything below builds with the QNX SDP 8.0 toolchain and runs on the Pi 5 unde
 
 Things we found about QNX on the Pi 5 along the way, with fixes or workarounds:
 
-- The Quick Start image does not boot with Pi 5 bootloaders from September 2026 on; rolling back to 2026-05-26 fixes it. Likely cause in the open-source BSP startup code ([docs/02, known issue](docs/02-rpi5-dual-boot.md#known-issue-qsti-does-not-boot-with-newer-pi-5-bootloaders)).
+- The Quick Start image does not boot with Pi 5 bootloaders from 2026-08-12 on (2026-05-26 works); the breaking release is being bisected ([docs/02, known issue](docs/02-rpi5-dual-boot.md#known-issue-qsti-does-not-boot-with-newer-pi-5-bootloaders)).
 - QNX's default `memset` is 8× slower than its NEON variant; `LIBC_STRINGS=aarch64_neon` selects it ([membench](results/2026-11-25-membench/)).
 - The firmware runs QNX at 2.4 GHz for the first 60 s after boot, then 1.5 GHz; `initial_turbo=0` makes the clock predictable.
 
@@ -96,6 +96,7 @@ QNX has the shortest and most repeatable worst case in every condition; Linux ha
 | `Makefile` | `make` for Linux, `make qnx` for QNX 8.0 aarch64le |
 | `tools/run_suite.sh` | Automated latency suite (idle, memory, pipe IPC, UDP) |
 | `tools/demo_failover.sh` | Fault-isolation demo on QNX |
+| `tools/bl_switch.sh` | Pi 5 bootloader switch helper for bisecting (saves the firmware device tree per version) |
 | `tools/udpblast.c` | Fixed-rate UDP traffic generator for the network load |
 | `tools/build-rt-kernel.sh`, `tools/install-rt-kernel.sh` | Build a Pi 5 PREEMPT_RT kernel and install it next to the stock kernel |
 | `tools/plot_latency.py` | Tail-latency plot (SVG) from `rt_loop` histograms |
