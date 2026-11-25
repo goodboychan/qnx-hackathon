@@ -2,3 +2,4 @@
 *.img
 *.tar.gz*
 .qsc_auth
+build/
