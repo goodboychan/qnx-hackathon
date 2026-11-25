@@ -128,34 +128,36 @@ Booting QNX from the SSD requires rebuilding the image with the BSP (`dtparam=pc
 
 ## Known issue: QSTI does not boot with newer Pi 5 bootloaders
 
-**Symptom:** black HDMI, ACT LED solid, no Ethernet link, no DHCP lease. The QNX6 partitions are never mounted (their first 16 MB are unchanged after a boot attempt), so QNX stops very early. Raspberry Pi OS boots fine on the same board.
+**Symptom:** black HDMI, ACT LED solid, no Ethernet link, no DHCP lease. The QNX6 partitions are never mounted (their first 16 MB are unchanged after a boot attempt). Raspberry Pi OS boots fine on the same board.
 
-| Bootloader (EEPROM) | QSTI 20260606 | QSTI 20260902 |
-| --- | --- | --- |
-| **2026-05-26** | **boots** | **boots** |
-| 2026-06-17, 06-29, 08-04 | not tested yet | not tested yet |
-| 2026-08-12 | | fails (also with `auto_initramfs=0`) |
-| 2026-09-25 | fails | fails |
+**Fix: in the QNX SD card's `config.txt`, change `kernel_address=0x8000000` to `kernel_address=0x80000`.** No bootloader rollback is needed.
 
-Tested on a Pi 5 8 GB (rev d04170) with a 5 V / 4 A supply. 2026-10-30 also failed, but only under an undervolting supply. The breaking change is therefore in one of the releases from 2026-06-17 to 2026-08-12.
-
-**Workaround:** roll the bootloader back to 2026-05-26 and freeze it.
-
-```bash
-# On Raspberry Pi OS (SD card removed, booting from NVMe)
-curl -fsSLO https://github.com/raspberrypi/rpi-eeprom/raw/master/firmware-2712/default/pieeprom-2026-05-26.bin
-sudo rpi-eeprom-update -f pieeprom-2026-05-26.bin   # keeps the current EEPROM config
-sudo reboot
-vcgencmd bootloader_version                          # 2026/05/26
+```
+kernel=qnx_sdp.ifs
+kernel_address=0x80000      # the QSTI ships 0x8000000
 ```
 
-Add `FREEZE_VERSION=1` with `sudo rpi-eeprom-config --edit` **before** the `-f` update (an `--edit` after it replaces the pending image). Without it, `apt full-upgrade` may update the bootloader again.
+**Cause.** The QNX image (IFS) is linked to run at physical address 0x80000. `dumpifs -v qnx_sdp.ifs` shows the boot code at 0x80000 and `startup_vaddr=0x83808`, and the first three instructions jump to that absolute address:
 
-**Cause: not found yet.** Ruled out so far:
-- The bootloader 2026-09-10 "crypto functions in secure RAM" change (an earlier guess, since QNX startup hard-codes the RAM map in [`bcm2712_init_raminfo.c`](https://github.com/qnx/bsp_raspberrypi-bcm2712-rpi5/blob/main/src/hardware/startup/boards/bcm/bcm2712/bcm2712_init_raminfo.c)): 2026-08-12 already fails.
-- The 2026-06-29 `auto_initramfs` change: 2026-08-12 still fails with `auto_initramfs=0` in the QNX `config.txt`.
+```
+adr  x19, #0xfa0        ; startup header right after the boot code
+ldr  w19, [x19, #12]    ; startup entry point from the header (0x83808)
+br   x19
+```
 
-Remaining candidates between 2026-05-26 and 2026-08-12 include the 2026-08-04 mailbox changes (`arm_mbox`, `arm_2712` latch handling), which QNX startup uses early for the clock rate, VideoCore memory, command line and board revision, and the RP1 firmware updates. Next: bisect 2026-06-29 / 2026-08-04 and read the boot log on the UART10 debug connector. `tools/bl_switch.sh` switches bootloaders and saves the firmware device tree for each version.
+Up to bootloader 2026-05-26 the firmware relocated kernels without an ARM64 image header to its default address, so the IFS ended up at 0x80000 despite `kernel_address=0x8000000`. Bootloader **2026-06-17** changed that ("Avoid an unnecessary relocation ... treat an explicit kernel_address setting as gospel", [release notes](https://github.com/raspberrypi/rpi-eeprom/blob/master/firmware-2712/release-notes.md)). The IFS now stays at 0x8000000, jumps to 0x83808 where nothing was loaded, and stops before any output.
+
+Bisect on a Pi 5 8 GB (rev d04170), QSTI 20260902 (20260606 behaves the same), with `tools/bl_switch.sh`:
+
+| Bootloader | `kernel_address=0x8000000` (as shipped) | `kernel_address=0x80000` |
+| --- | --- | --- |
+| 2026-05-26 | boots | |
+| **2026-06-17** | **fails** | **boots** |
+| 2026-06-29 | fails | |
+| 2026-08-12 | fails (also with `auto_initramfs=0`) | |
+| 2026-09-25 | fails | |
+
+The firmware device tree handed to the OS is identical between 2026-05-26 and 2026-08-12 apart from version stamps (same `/memreserve/`), which also pointed away from memory-map theories. Two earlier guesses were wrong and are kept here for the record: the 2026-09-10 "secure RAM" change and the 2026-06-29 `auto_initramfs` change.
 
 **Console:** QNX startup prints to UART10 (`0x107d001000`), the 3-pin debug connector between the HDMI ports, not GPIO 14/15. Use a Raspberry Pi Debug Probe on that connector to see boot messages.
 
@@ -166,6 +168,6 @@ Remaining candidates between 2026-05-26 and 2026-08-12 include the 2026-08-04 ma
 | Boots Linux with SD inserted | Was `BOOT_ORDER=0xf461` saved? |
 | No boot with SD removed | Is `nvme0n1` in `lsblk`? Redo the clone |
 | Pi doesn't boot at all | Reseat the SD card fully (the slot has no spring) |
-| QNX: black screen, no network | Bootloader too new, see the known issue above |
+| QNX: black screen, no network | Set `kernel_address=0x80000` in the QNX `config.txt`, see the known issue above |
 | Imager screen appears on a failed boot | A keyboard is attached and `NET_INSTALL_AT_POWER_ON=1`; unplug it |
 | Undervoltage warnings | Use a 5 V / 5 A (27 W) supply; 5 V / 3 A PD chargers sag to ~4.7 V |

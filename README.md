@@ -18,7 +18,7 @@ Everything below builds with the QNX SDP 8.0 toolchain and runs on the Pi 5 unde
 
 Things we found about QNX on the Pi 5 along the way, with fixes or workarounds:
 
-- The Quick Start image does not boot with Pi 5 bootloaders from 2026-08-12 on (2026-05-26 works); the breaking release is being bisected ([docs/02, known issue](docs/02-rpi5-dual-boot.md#known-issue-qsti-does-not-boot-with-newer-pi-5-bootloaders)).
+- The Quick Start image does not boot with Pi 5 bootloaders from 2026-06-17 on: its `config.txt` says `kernel_address=0x8000000`, but the IFS is linked to run at 0x80000 and newer firmware no longer relocates it. Setting `kernel_address=0x80000` fixes it ([docs/02, known issue](docs/02-rpi5-dual-boot.md#known-issue-qsti-does-not-boot-with-newer-pi-5-bootloaders)).
 - QNX's default `memset` is 8× slower than its NEON variant; `LIBC_STRINGS=aarch64_neon` selects it ([membench](results/2026-11-25-membench/)).
 - The firmware runs QNX at 2.4 GHz for the first 60 s after boot, then 1.5 GHz; `initial_turbo=0` makes the clock predictable.
 
