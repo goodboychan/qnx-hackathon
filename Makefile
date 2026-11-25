@@ -4,7 +4,7 @@
 #   make qnx        # QNX build (source ~/qnx800/qnxsdp-env.sh first) -> build/qnx/{rt_loop,memload}
 
 CFLAGS ?= -O2 -Wall -Wextra
-PROGS := rt_loop memload
+PROGS := rt_loop memload membench cpufreq
 
 .PHONY: all linux qnx clean
 
