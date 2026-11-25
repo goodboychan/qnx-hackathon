@@ -42,6 +42,7 @@ static volatile int stop;
 static int prio = 0, threshold = 230;
 static double gain = 300.0; /* servo microseconds per unit of normalized error */
 static double pan_us = 1500, tilt_us = 1500;
+static int64_t t_start_ns, t_first_ns, t_last_ns;
 
 int64_t now_ns(void)
 {
@@ -97,6 +98,12 @@ static void on_frame(const struct frame *f, void *arg)
     struct sample *s = &log_[nframes];
     s->cap = f->t_capture_ns;
     s->cb = now_ns();
+    if (!t_first_ns) {
+        t_first_ns = s->cb;
+        printf("# first frame %.0f ms after start\n", (t_first_ns - t_start_ns) / 1e6);
+        fflush(stdout);
+    }
+    t_last_ns = s->cb;
 
     float cx = 0, cy = 0;
     int found = detect(f, &cx, &cy);
@@ -162,6 +169,7 @@ int main(int argc, char **argv)
             return 2;
         }
     }
+    t_start_ns = now_ns();
     log_ = calloc(MAX_FRAMES, sizeof *log_);
     if (!log_ || cam_open(cam_dev, unit, width, height) != 0)
         return 1;
@@ -181,7 +189,8 @@ int main(int argc, char **argv)
 
     int n = nframes, found = 0;
     int64_t *v = malloc(sizeof(int64_t) * (size_t)(n > 0 ? n : 1));
-    printf("frames %d (%.1f fps)\n", n, n / seconds);
+    const double span = n > 1 ? (t_last_ns - t_first_ns) / 1e9 : 0;
+    printf("frames %d (%.1f fps over %.1f s)\n", n, span > 0 ? (n - 1) / span : 0.0, span);
     printf("%-22s %8s %8s %8s %8s %8s %8s   (microseconds)\n", "stage", "min", "avg", "p50", "p99", "p99.9", "max");
 #define STAGE(name, a, b)                                                                                              \
     do {                                                                                                               \

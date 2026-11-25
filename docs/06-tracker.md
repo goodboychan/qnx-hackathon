@@ -60,3 +60,24 @@ The I2C device name on QNX depends on the BSP's `i2c-dwc-rpi5` instance; check w
 | frame interval | 33 328 (32 0xx to 35 9xx) | 33 331 (31 980 to 36 031) |
 
 Both deliver 29.6 to 29.7 fps. The detector found the bright target in 6 of 592 frames on QNX (NV12) but 588 of 594 on Linux (YUYV) with the same threshold; exposure or luma range differs between the two capture paths and still needs checking.
+
+## servod and the fault-isolation demo (QNX)
+
+`servod` (`src/servod/servod.c`) is a QNX resource manager that owns the servos and registers `/dev/servo/pan` and `/dev/servo/tilt`. Writing a pulse width (`echo 1500 > /dev/servo/pan`) or an angle (`echo 90d > /dev/servo/pan`) moves a servo; `cat` returns the current pulse. Each `write()` is a QNX message to servod, handled at the sender's priority. A watchdog parks both servos at neutral when no command arrives for `-t` ms. `tracker -i /dev/servo` sends its commands through servod instead of touching I2C itself. Registering a path needs root (`PROCMGR_AID_PATHSPACE`).
+
+`tools/demo_failover.sh` runs servod, starts tracker under a respawn loop, kills tracker with SIGKILL, and shows the recovery. Dry run on the Pi 5 (2026-11-25, C922 webcam):
+
+```
+12:53:49 starting tracker
+# first frame 296 ms after start
+12:53:57 >>> killing tracker (simulated crash)
+12:53:57 tracker exited (status 137), restarting in 3 s
+servod: no command for 304 ms, servos parked at neutral
+12:53:58 servo positions 1 s after the crash: pan=1500 tilt=1500
+12:54:00 starting tracker
+# first frame 296 ms after start
+```
+
+The servos are parked 0.3 s after the crash, and a restarted tracker is back on camera frames 0.3 s after it starts (the 3 s pause is there so the parked pose is visible on video). Going through servod adds about 18 µs per frame to detected → servo (14 to 39 µs, vs 0.1 µs in direct dry-run mode), about 2% of the ~1 ms capture → servo path.
+
+With a bright target in view the QNX detector found it in 317 of 319 frames; the 6-of-592 result above was the scene, not the OS.

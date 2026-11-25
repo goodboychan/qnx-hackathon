@@ -2,14 +2,15 @@
 # Fault-isolation demo on the QNX target: the vision process crashes, the servos stay safe,
 # and the vision process comes back on its own.
 #
-#   sudo sh demo_failover.sh [i2c_dev] [kill_after_s] [watchdog_ms]
+#   sudo /bin/sh demo_failover.sh [i2c_dev] [kill_after_s] [watchdog_ms]
 #   e.g. sudo sh demo_failover.sh /dev/i2c1 15 300      (omit i2c_dev or use "-" for a dry run)
 #
 # 1. servod owns the servos and exposes /dev/servo/{pan,tilt}.
 # 2. tracker (camera -> detect -> write /dev/servo/*) runs under a respawn loop.
 # 3. After kill_after_s seconds tracker is killed with SIGKILL, as a crash would.
-# 4. servod's watchdog parks both servos at neutral within watchdog_ms; the loop
-#    restarts tracker, which reopens the camera and resumes tracking.
+# 4. servod's watchdog parks both servos at neutral within watchdog_ms; 3 s later the
+#    loop restarts tracker, which reopens the camera ("first frame N ms after start")
+#    and resumes tracking.
 # Every step is printed with a CLOCK_MONOTONIC-like timestamp from `date +%s` plus
 # servod's own messages, so the video can show the timeline.
 #
@@ -32,8 +33,8 @@ echo "$(ts) servod pid $SERVOD"
     while :; do
         echo "$(ts) starting tracker"
         $BIN/tracker -u 5 -W 640 -H 480 -t 3600 -P 60 -i /dev/servo
-        echo "$(ts) tracker exited (status $?), restarting"
-        sleep 1   # QNX sleep takes whole seconds; keep the camera time to release
+        echo "$(ts) tracker exited (status $?), restarting in 3 s"
+        sleep 3   # long enough to see the parked pose on video
     done
 ) &
 LOOP=$!
@@ -41,8 +42,8 @@ LOOP=$!
 sleep "$KILL_AFTER"
 echo "$(ts) >>> killing tracker (simulated crash)"
 slay -s KILL tracker
-sleep 2
-echo "$(ts) servo positions after the crash: pan=$(cat /dev/servo/pan) tilt=$(cat /dev/servo/tilt)"
+sleep 1
+echo "$(ts) servo positions 1 s after the crash: pan=$(cat /dev/servo/pan) tilt=$(cat /dev/servo/tilt)"
 sleep "$KILL_AFTER"
 echo "$(ts) demo over, stopping"
 kill $LOOP 2>/dev/null
