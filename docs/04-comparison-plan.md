@@ -18,9 +18,26 @@ Each OS condition is crossed with the inference location:
 
 PREEMPT_RT has been in mainline since kernel 6.12, so no patch is needed, only the config option.
 
-1. First check for a package: `apt search rt | grep linux-image` (`linux-image-rpi-v8-rt` has been mentioned but is unverified).
-2. If none exists, build the `rpi-6.12.y` or later branch of `raspberrypi/linux` with `KERNEL=kernel_2712` and `CONFIG_PREEMPT_RT=y`.
-3. Build on the **GX10**. It is also aarch64, so it builds natively, without cross-compiling, and much faster than the Pi.
+Built kernel: **6.18.65-rt+** from `raspberrypi/linux` branch `rpi-6.18.y`, `bcm2712_defconfig` + `CONFIG_PREEMPT_RT=y`, `CONFIG_HZ=250`. The stock Raspberry Pi OS kernel at the time was 6.18.60.
+
+1. **Build** on an aarch64 Linux machine (the GX10 here: native build, no cross-compiler, ~5 minutes on 20 cores):
+   ```bash
+   tools/build-rt-kernel.sh          # -> ~/pi5-rt/pi5-rt-<release>.tar.gz
+   ```
+   Needs `gcc make bc bison flex git libssl-dev libelf-dev`.
+2. **Install** on the Pi next to the stock kernel:
+   ```bash
+   sudo tools/install-rt-kernel.sh pi5-rt-6.18.65-rt+.tar.gz
+   sudo reboot
+   uname -a                          # should contain PREEMPT_RT
+   ```
+3. **Switch** between kernels (one `kernel=` line in `/boot/firmware/config.txt`):
+   ```bash
+   sudo tools/install-rt-kernel.sh --stock   # Linux stock condition
+   sudo tools/install-rt-kernel.sh --rt      # Linux RT condition
+   ```
+
+The install adds only `kernel_2712_rt.img` and `/lib/modules/<rt release>`; the stock kernel, its modules and the firmware DTBs are untouched.
 
 References: [Raspberry Pi Forums: Applying PREEMPT_RT in 2026?](https://forums.raspberrypi.com/viewtopic.php?t=396623), [PREEMPT_RT on Pi 5 build guide](https://ohyaan.github.io/tips/real-time_robotics__building_and_configuring_a_preempt_rt_kernel_on_raspberry_pi_5/), [LinuxCNC Pi OS RT cookbook](https://forum.linuxcnc.org/9-installing-linuxcnc/55048-raspberry-pi-os-preempt-rt-6-13-kernel-cookbook), [kdoren/linux releases](https://github.com/kdoren/linux/releases)
 

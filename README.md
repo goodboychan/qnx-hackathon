@@ -26,6 +26,7 @@ The bootloader uses `BOOT_ORDER=0xf461`: with the SD card inserted the Pi boots 
 | `src/rt_loop.c` | Periodic real-time loop latency benchmark (QNX 8.0 and Linux from one source) |
 | `Makefile` | `make` for Linux, `make qnx` for QNX 8.0 aarch64le |
 | `tools/uart-capture.ps1` | Serial console capture through a Raspberry Pi Debug Probe (Windows) |
+| `tools/build-rt-kernel.sh`, `tools/install-rt-kernel.sh` | Build a Pi 5 PREEMPT_RT kernel and install it next to the stock kernel |
 | `docs/` | Setup guides and the experiment plan |
 
 
