@@ -43,7 +43,7 @@ struct config {
     int cpu;          /* CPU to pin to, -1 = no pinning */
     long work_us;     /* busy work per iteration, emulates a control step */
     long tick_us;     /* QNX only: system clock period to request, 0 = keep */
-    int precise;      /* QNX only: TIMER_PRECISE (high-resolution, not tick-rounded) sleeps */
+    int precise;      /* QNX only: high-resolution timer sleeps instead of tick-aligned ones */
     const char *hist_path; /* optional histogram CSV output */
 };
 
@@ -137,7 +137,7 @@ static void usage(const char *prog)
             "  -w  busy work per iteration in microseconds (default 0)\n"
 #ifdef __QNX__
             "  -t  request system clock period in microseconds (default: keep)\n"
-            "  -x  use TIMER_PRECISE high-resolution sleeps instead of tick-rounded ones\n"
+            "  -x  sleep on a high-resolution timer (TIMER_TOLERANCE < tick) instead of the tick-aligned clock_nanosleep(); needs root\n"
 #endif
             "  -H  write the latency histogram (1 us buckets) as CSV\n",
             prog);
@@ -203,11 +203,33 @@ int main(int argc, char **argv)
     const int64_t iterations = cfg.duration_s * 1000000 / cfg.period_us;
     int64_t min_ns = INT64_MAX, max_ns = 0, sum_ns = 0, overflow = 0, overruns = 0, count = 0;
 
-    int sleep_flags = TIMER_ABSTIME;
 #ifdef __QNX__
-    /* Without TIMER_PRECISE, QNX rounds timer expiry to the system tick (1 ms by default). */
-    if (cfg.precise)
-        sleep_flags |= TIMER_PRECISE;
+    /*
+     * QNX 8.0 aligns ordinary timer expiry, including clock_nanosleep(), to the
+     * 1 ms tick. With -x, sleep on a high-resolution timer (HRT) instead: give a
+     * POSIX timer a tolerance below the tick with timer_settime(TIMER_TOLERANCE)
+     * *before* arming it (QNX SDP 8.0 Programmer's Guide, "Tolerant and
+     * high-resolution timers"). Needs PROCMGR_AID_HIGH_RESOLUTION_TIMER (root has it).
+     * TIMER_PRECISE is documented as a no-op in 8.0 and is not used.
+     */
+    timer_t precise_timer;
+    sigset_t precise_set;
+    if (cfg.precise) {
+        struct sigevent ev;
+        sigemptyset(&precise_set);
+        sigaddset(&precise_set, SIGRTMIN);
+        pthread_sigmask(SIG_BLOCK, &precise_set, NULL);
+        SIGEV_SIGNAL_INIT(&ev, SIGRTMIN);
+        if (timer_create(CLOCK_MONOTONIC, &ev, &precise_timer) != 0) {
+            perror("timer_create");
+            return 1;
+        }
+        struct itimerspec tol = { .it_value = { .tv_sec = 0, .tv_nsec = 1 } };
+        if (timer_settime(precise_timer, TIMER_TOLERANCE, &tol, NULL) != 0) {
+            perror("timer_settime(TIMER_TOLERANCE) (needs root / PROCMGR_AID_HIGH_RESOLUTION_TIMER)");
+            return 1;
+        }
+    }
 #else
     if (cfg.precise)
         fprintf(stderr, "warning: -x is QNX-only, ignored\n");
@@ -216,12 +238,25 @@ int main(int argc, char **argv)
     int64_t deadline = now_ns() + period_ns;
     for (int64_t i = 0; i < iterations && !stop_requested; i++) {
         struct timespec ts = ns_to_ts(deadline);
-        int rc;
-        while ((rc = clock_nanosleep(CLOCK_MONOTONIC, sleep_flags, &ts, NULL)) == EINTR && !stop_requested)
-            ;
-        if (rc != 0 && rc != EINTR) {
-            fprintf(stderr, "error: clock_nanosleep: %s\n", strerror(rc));
-            return 1;
+#ifdef __QNX__
+        if (cfg.precise) {
+            struct itimerspec its = { .it_value = ts };
+            if (timer_settime(precise_timer, TIMER_ABSTIME, &its, NULL) != 0) {
+                perror("timer_settime");
+                return 1;
+            }
+            while (sigwaitinfo(&precise_set, NULL) == -1 && errno == EINTR && !stop_requested)
+                ;
+        } else
+#endif
+        {
+            int rc;
+            while ((rc = clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &ts, NULL)) == EINTR && !stop_requested)
+                ;
+            if (rc != 0 && rc != EINTR) {
+                fprintf(stderr, "error: clock_nanosleep: %s\n", strerror(rc));
+                return 1;
+            }
         }
         int64_t lat = now_ns() - deadline;
         if (lat < 0)
@@ -263,12 +298,19 @@ int main(int argc, char **argv)
                 pct_us[k] = b;
     }
 
+    /*
+     * Jitter = latency above the run's minimum. Without -x, QNX lateness includes a
+     * constant tick-phase offset; jitter stays comparable either way.
+     */
+    const long min_us_floor = (long)(min_ns / 1000);
     printf("# period_us=%ld duration_s=%ld prio=%d cpu=%d work_us=%ld precise=%d\n", cfg.period_us,
            cfg.duration_s, cfg.priority, cfg.cpu, cfg.work_us, cfg.precise);
-    printf("os,samples,min_us,avg_us,p50_us,p99_us,p999_us,p9999_us,max_us,overflow,overruns\n");
-    printf("%s,%" PRId64 ",%.3f,%.3f,%ld,%ld,%ld,%ld,%.3f,%" PRId64 ",%" PRId64 "\n", OS_NAME, count,
+    printf("os,samples,min_us,avg_us,p50_us,p99_us,p999_us,p9999_us,max_us,overflow,overruns,"
+           "jit_p999_us,jit_p9999_us,jit_max_us\n");
+    printf("%s,%" PRId64 ",%.3f,%.3f,%ld,%ld,%ld,%ld,%.3f,%" PRId64 ",%" PRId64 ",%ld,%ld,%.3f\n", OS_NAME, count,
            min_ns / 1000.0, (double)sum_ns / count / 1000.0, pct_us[0], pct_us[1], pct_us[2], pct_us[3],
-           max_ns / 1000.0, overflow, overruns);
+           max_ns / 1000.0, overflow, overruns, pct_us[2] - min_us_floor, pct_us[3] - min_us_floor,
+           (max_ns - min_ns) / 1000.0);
 
     if (cfg.hist_path) {
         FILE *f = fopen(cfg.hist_path, "w");

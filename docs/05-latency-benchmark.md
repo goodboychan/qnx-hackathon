@@ -7,11 +7,12 @@
 | Feature | QNX 8.0 | Linux |
 | --- | --- | --- |
 | CPU pinning | `ThreadCtl(_NTO_TCTL_RUNMASK, …)` | `pthread_setaffinity_np()` |
-| Timer resolution | `ClockPeriod()` query, and `-t` to request a period | `clock_getres()` |
+| Precise periodic wake-up | High-resolution timer: `timer_create()` + `timer_settime(TIMER_TOLERANCE)` before arming (`-x`) | `clock_nanosleep(TIMER_ABSTIME)` |
+| Timer resolution | `ClockPeriod()` query | `clock_getres()` |
 | CPU count | `_syspage_ptr->num_cpu` | `sysconf(_SC_NPROCESSORS_ONLN)` |
 | Real-time policy | `SCHED_FIFO` + `mlockall()` (POSIX) | `SCHED_FIFO` + `mlockall()` |
 
-These live in `pin_to_cpu()` and `print_platform()` under `#ifdef __QNX__`.
+These live in `pin_to_cpu()`, `print_platform()` and the `cfg.precise` timer setup in `main()`, all under `#ifdef __QNX__`.
 
 ## Build
 
@@ -40,7 +41,8 @@ The SDP needs the Linux host packages (`com.qnx.qnx800.host.linux.x86_64`, `.qcc
 Real-time scheduling needs root on both OSes.
 
 ```bash
-sudo ./rt_loop -p 1000 -d 60 -P 80 -c 3 -H hist.csv
+sudo ./rt_loop -p 1000 -d 60 -P 80 -c 3 -H hist.csv        # Linux
+sudo ./rt_loop -p 1000 -d 60 -P 80 -c 3 -x -H hist.csv     # QNX
 ```
 
 | Option | Meaning | Default |
@@ -50,9 +52,22 @@ sudo ./rt_loop -p 1000 -d 60 -P 80 -c 3 -H hist.csv
 | `-P` | `SCHED_FIFO` priority, 0 = default policy | 80 |
 | `-c` | Pin to this CPU | no pinning |
 | `-w` | Busy work per iteration (µs), emulates a control step | 0 |
-| `-t` | QNX only: request system clock period (µs); returns "Not supported" on QNX 8.0 | keep |
-| `-x` | QNX only: `TIMER_PRECISE` high-resolution sleeps instead of tick-rounded ones | off |
+| `-t` | QNX only: request system clock period (µs); not supported on QNX 8.0 (use `procnto -C` at boot) | keep |
+| `-x` | QNX only: sleep on a high-resolution timer instead of the tick-aligned `clock_nanosleep()`; needs root | off |
 | `-H` | Write the latency histogram (1 µs buckets) as CSV | off |
+
+The summary row also reports jitter above the run's minimum (`jit_p999_us`, `jit_p9999_us`, `jit_max_us`).
+
+## Background load
+
+`memload` copies between two large buffers in user space with no system calls, so it loads the caches and memory bus the same way on both OSes. Pin one copy per busy CPU:
+
+```bash
+for c in 0 1 2; do taskset -c $c ./memload -m 64 -d 33 & done   # Linux
+for c in 0 1 2; do on -C $c ./memload -m 64 -d 33 & done        # QNX
+```
+
+`dd if=/dev/zero of=/dev/null` is not a fair load: on QNX every write is a message to a resource manager, on Linux a system call.
 
 Output is one CSV summary row, prefixed by `#` comment lines describing the platform and settings:
 
@@ -66,7 +81,7 @@ Linux,60000,...
 - `overflow`: samples of 10 ms or more (outside the histogram)
 - `overruns`: iterations that missed the next deadline entirely
 
-On QNX, timer expiry is rounded to the system clock period (1 ms on the Pi 5; `ClockPeriod()` cannot change it on QNX 8.0). The measured lateness then depends on the phase between the loop's deadlines and the tick, so it changes from run to run (seen: 44 to 984 µs) while staying within about 10 µs inside one run. Either use `-x` (`TIMER_PRECISE`) or compare jitter (max - min) rather than absolute lateness.
+**QNX timers: always use `-x` on QNX.** QNX 8.0 is tickless, but ordinary timers, including `clock_nanosleep()`, still expire on the 1 ms tick grid. Without `-x` the measured lateness is the phase between the loop's deadlines and that grid (seen: 44 to 984 µs, different every run, about 10 µs spread within a run). `ClockPeriod()` cannot change the tick on 8.0 (it is a boot-time `procnto -C` option), and `TIMER_PRECISE` is documented as a no-op. With `-x`, `rt_loop` arms a POSIX timer whose tolerance was set below the tick with `timer_settime(TIMER_TOLERANCE)` before arming, which makes it a high-resolution timer ([QNX docs: tolerant and high-resolution timers](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.prog/topic/timing_tolerance.html)). This needs `PROCMGR_AID_HIGH_RESOLUTION_TIMER`, which root has.
 
 ## Measurement protocol
 

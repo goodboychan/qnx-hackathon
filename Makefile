@@ -1,23 +1,23 @@
 # Build rt_loop for Linux (native gcc) or QNX 8.0 aarch64 (qcc).
 #
-#   make            # Linux build with the host/target gcc -> build/linux/rt_loop
-#   make qnx        # QNX build (source ~/qnx800/qnxsdp-env.sh first) -> build/qnx/rt_loop
+#   make            # Linux build with the host/target gcc -> build/linux/{rt_loop,memload}
+#   make qnx        # QNX build (source ~/qnx800/qnxsdp-env.sh first) -> build/qnx/{rt_loop,memload}
 
 CFLAGS ?= -O2 -Wall -Wextra
-SRC := src/rt_loop.c
+PROGS := rt_loop memload
 
 .PHONY: all linux qnx clean
 
 all: linux
 
-linux: build/linux/rt_loop
-qnx: build/qnx/rt_loop
+linux: $(addprefix build/linux/,$(PROGS))
+qnx: $(addprefix build/qnx/,$(PROGS))
 
-build/linux/rt_loop: $(SRC)
+build/linux/%: src/%.c
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -o $@ $< -lpthread
 
-build/qnx/rt_loop: $(SRC)
+build/qnx/%: src/%.c
 	@mkdir -p $(dir $@)
 	qcc -Vgcc_ntoaarch64le $(CFLAGS) -o $@ $<
 
