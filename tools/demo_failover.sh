@@ -22,10 +22,12 @@ KILL_AFTER=${2:-15}
 WD_MS=${3:-300}
 
 ADDR=${ADDR:-0x49}   # 0x49 = CRICKIT HAT, 0x40 = PCA9685
+# tracker options: red target, gentle gain, at most 10 us per frame per servo
+TRACKER_OPTS=${TRACKER_OPTS:--k 150 -s 10 -r 120}
 if [ "$I2C" = "-" ]; then SERVOD_ARGS=""; else SERVOD_ARGS="-i $I2C -a $ADDR"; fi
 ts() { date +%H:%M:%S; }
 
-$BIN/servod $SERVOD_ARGS -t "$WD_MS" &
+$BIN/servod $SERVOD_ARGS -t "$WD_MS" -s 10 &
 SERVOD=$!
 sleep 1
 echo "$(ts) servod pid $SERVOD"
@@ -33,7 +35,7 @@ echo "$(ts) servod pid $SERVOD"
 (
     while :; do
         echo "$(ts) starting tracker"
-        $BIN/tracker -u 5 -W 640 -H 480 -t 3600 -P 60 -i /dev/servo
+        $BIN/tracker -u 5 -W 640 -H 480 -t 3600 -P 60 $TRACKER_OPTS -i /dev/servo
         echo "$(ts) tracker exited (status $?), restarting in 3 s"
         sleep 3   # long enough to see the parked pose on video
     done

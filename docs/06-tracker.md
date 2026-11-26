@@ -123,3 +123,18 @@ First closed-loop run with the camera on the head, 30 s, `tracker -i /dev/servo 
 29.6 fps over 29.5 s. Pan moved between 1451 and 1676 µs while keeping the spot within ±0.08 of the image centre; tilt sat at its lower limit (the spot was below the reachable range). When tracker exited, servod's watchdog fired after 511 ms and ramped the head home.
 
 The camera Nova shipped with (USB `05a3:9320`, "HD USB Camera") lists MJPEG first in its UVC descriptors, then YUY2 (640x480 and 320x240 at 30 fps, larger sizes slower). With the stock sensor configuration the QNX camera service picks MJPEG, the camera API reports only a frame type it does not know (48, past the end of `camera_frametype_t`), and setting `CAMERA_IMGPROP_FORMAT` to YCbYCr or NV12 fails with EINVAL. `tools/camera_yuyv.sh` (run as root) restarts the sensor service with a copy of `/etc/config/sensor/sensor_rpi5.conf` whose USB camera unit has `default_video_format = ycbycr` and `default_video_resolution = 640, 480`; after that the camera opens as NV12 640x480 at 29.4 fps, with capture → callback 1.05 ms (p50) and 1.10 ms (p99). The system file is untouched, so a reboot restores the stock setup.
+
+### Red target, after fixing the camera cable (2026-11-27)
+
+With Nova's own camera (`tools/camera_yuyv.sh`), a phone showing a full-screen red image as the target, `tracker -i /dev/servo -k 150 -s 10 -r 120` and servod `-t 500 -s 10`, 40 s: 1164 frames at 29.4 fps, target found in 1091.
+
+| Stage (µs) | min | p50 | p99 | max |
+| --- | --- | --- | --- | --- |
+| capture → callback | 1018 | 1045 | 1060 | 1139 |
+| callback → detected | 68 | 73 | 84 | 115 |
+| detected → servo | 12 | 15 | 20 | 34 |
+| capture → servo | 1103 | 1133 | 1154 | 1288 |
+
+The head kept the target near the image centre: median distance 0.05 of the frame width (pan) and 0.06 of the height (tilt), 90th percentile 0.24 and 0.26. Pan used its whole range (1200 to 1800 µs) and was at a limit in 455 frames, when the target was further out than the head may turn. Per-frame data: `results/2026-11-27-nova/qnx-red-target-40s.csv`.
+
+An earlier run stopped receiving frames after 10.7 s, at the moment the head turned to its right limit: the USB cable to the camera was pulled tight, and the QNX camera service does not recover from the camera dropping off the bus until it is restarted (`tools/camera_yuyv.sh`). With slack in the cable the camera ran the full 40 s while the head moved.
