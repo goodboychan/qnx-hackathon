@@ -92,8 +92,10 @@ static int io_write(resmgr_context_t *ctp, io_write_t *msg, iofunc_ocb_t *ocb)
     us = clamp_axis(s->cfg, us);
     atomic_store(&s->target_us, us); /* the motion thread ramps toward it */
     atomic_store(&last_cmd_ns, now_ns());
-    if (verbose)
+    if (verbose) {
         printf("%s <- %d us\n", s->cfg->name, us);
+        fflush(stdout);
+    }
 
     _IO_SET_WRITE_NBYTES(ctp, nbytes);
     ocb->attr->flags |= IOFUNC_ATTR_MTIME | IOFUNC_ATTR_CTIME;

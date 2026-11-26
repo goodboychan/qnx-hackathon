@@ -3,7 +3,7 @@
  *
  *   crickit -i /dev/i2c1 info            hardware ID and firmware version
  *   crickit -i /dev/i2c1 set PORT US     servo port 1-4 to a pulse width in microseconds
- *   crickit -i /dev/i2c1 ramp PORT FROM TO MS   move smoothly, one step per 20 ms servo frame
+ *   crickit -i /dev/i2c1 ramp PORT FROM TO MS   move smoothly (eased), one step per 20 ms servo frame
  *   crickit -i /dev/i2c1 off PORT        stop the pulses on a port (servo goes limp)
  *   crickit -i /dev/i2c1 led R G B       set the on-board NeoPixel (checks that writes work)
  *
@@ -190,7 +190,9 @@ int main(int argc, char **argv)
             return usage(argv[0]);
         const int steps = ms / 20 > 0 ? ms / 20 : 1; /* one update per 50 Hz servo frame */
         for (int i = 1; i <= steps; i++) {
-            rc = set_pulse(port, from + (to - from) * i / steps);
+            /* smoothstep easing: slow start and stop, so motions look natural */
+            const double t = (double)i / steps, e = t * t * (3 - 2 * t);
+            rc = set_pulse(port, from + (int)((to - from) * e + (to > from ? 0.5 : -0.5)));
             if (rc) {
                 fprintf(stderr, "port %d: %s\n", port, strerror(rc));
                 return 1;
