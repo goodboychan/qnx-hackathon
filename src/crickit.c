@@ -4,6 +4,7 @@
  *   crickit -i /dev/i2c1 info            hardware ID and firmware version
  *   crickit -i /dev/i2c1 set PORT US     servo port 1-4 to a pulse width in microseconds
  *   crickit -i /dev/i2c1 off PORT        stop the pulses on a port (servo goes limp)
+ *   crickit -i /dev/i2c1 led R G B       set the on-board NeoPixel (checks that writes work)
  *
  * "set" does not reset the seesaw, so other ports keep their pulses. Use it to find the
  * pulse widths that hold the head in a good pose before running servod or tracker.
@@ -35,8 +36,14 @@
 #define TIMER_PWM 0x01
 #define TIMER_FREQ 0x02
 #define SEESAW_HW_ID_SAMD09 0x55
+#define NEOPIXEL_BASE 0x0E
+#define NEOPIXEL_PIN 0x01
+#define NEOPIXEL_BUF_LENGTH 0x03
+#define NEOPIXEL_BUF 0x04
+#define NEOPIXEL_SHOW 0x05
+#define CRICKIT_STATUS_LED_PIN 27 /* the on-board NeoPixel */
 
-static const uint8_t servo_pin[4] = { 17, 16, 15, 14 }; /* CRICKIT servo ports 1-4 */
+static const uint8_t servo_pin[4] = { 3, 2, 1, 0 }; /* PWM index of servo ports 1-4 (seesaw pins 17, 16, 15, 14) */
 static int fd, addr = 0x49;
 
 static int i2c_send(const uint8_t *buf, int len)
@@ -100,9 +107,21 @@ static int set_pulse(int port, int us)
     return i2c_send(pwm, 5);
 }
 
+static int set_led(int r, int g, int b)
+{
+    const uint8_t pin[3] = { NEOPIXEL_BASE, NEOPIXEL_PIN, CRICKIT_STATUS_LED_PIN };
+    const uint8_t len[4] = { NEOPIXEL_BASE, NEOPIXEL_BUF_LENGTH, 0, 3 };
+    const uint8_t buf[7] = { NEOPIXEL_BASE, NEOPIXEL_BUF, 0, 0, (uint8_t)g, (uint8_t)r, (uint8_t)b }; /* GRB order */
+    const uint8_t show[2] = { NEOPIXEL_BASE, NEOPIXEL_SHOW };
+    int rc = i2c_send(pin, 3);
+    rc = rc ? rc : i2c_send(len, 4);
+    rc = rc ? rc : i2c_send(buf, 7);
+    return rc ? rc : i2c_send(show, 2);
+}
+
 static int usage(const char *p)
 {
-    fprintf(stderr, "usage: %s -i i2c_dev [-a addr] info | set PORT(1-4) US(500-2500) | off PORT\n", p);
+    fprintf(stderr, "usage: %s -i i2c_dev [-a addr] info | set PORT(1-4) US(500-2500) | off PORT | led R G B\n", p);
     return 2;
 }
 
@@ -161,6 +180,14 @@ int main(int argc, char **argv)
             return 1;
         }
         printf("port %d -> %s%d us\n", port, us ? "" : "off, ", us);
+        return 0;
+    }
+    if (strcmp(cmd, "led") == 0 && optind + 3 < argc) {
+        rc = set_led(atoi(argv[optind + 1]), atoi(argv[optind + 2]), atoi(argv[optind + 3]));
+        if (rc) {
+            fprintf(stderr, "led: %s\n", strerror(rc));
+            return 1;
+        }
         return 0;
     }
     return usage(argv[0]);

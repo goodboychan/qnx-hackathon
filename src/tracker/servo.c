@@ -40,8 +40,9 @@
 #define SEESAW_TIMER_BASE 0x08
 #define SEESAW_TIMER_PWM 0x01
 #define SEESAW_TIMER_FREQ 0x02
-/* seesaw pin numbers of CRICKIT servo ports 1..4 (Adafruit CRICKIT library) */
-static const uint8_t crickit_servo_pin[4] = { 17, 16, 15, 14 };
+/* CRICKIT seesaw firmware addresses TIMER outputs by PWM index, not by pin number:
+ * servo ports 1..4 (seesaw pins 17, 16, 15, 14) are PWM outputs 3, 2, 1, 0 (Adafruit_Crickit). */
+static const uint8_t crickit_servo_pin[4] = { 3, 2, 1, 0 };
 
 static int fd = -1, slave = 0x40, dry = 1, crickit = 0;
 static int servod_fd[2] = { -1, -1 }; /* /dev/servo/{pan,tilt} when going through servod */
