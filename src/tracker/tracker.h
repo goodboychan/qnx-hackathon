@@ -10,11 +10,14 @@
 
 #include <stdint.h>
 
-/* A luma (Y) view of one camera frame. step = bytes between neighbouring Y samples
- * (1 for planar NV12, 2 for packed YUYV). */
+/* A view of one camera frame. step = bytes between neighbouring Y samples (1 for planar
+ * NV12, 2 for packed YUYV). Chroma: the Cb (u) and Cr (v) sample for pixel (x, y) is at
+ * u[(y >> uv_yshift) * uv_stride + (x >> uv_xshift) * uv_step], and the same for v. */
 struct frame {
     const uint8_t *y;
     int width, height, stride, step;
+    const uint8_t *u, *v;
+    int uv_stride, uv_step, uv_xshift, uv_yshift;
     int64_t t_capture_ns; /* driver timestamp, CLOCK_MONOTONIC */
 };
 

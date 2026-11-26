@@ -95,12 +95,22 @@ static void vf_cb(camera_handle_t h, camera_buffer_t *buf, void *arg)
         f.height = (int)buf->framedesc.nv12.height;
         f.stride = (int)buf->framedesc.nv12.stride;
         f.step = 1;
+        f.u = buf->framebuf + buf->framedesc.nv12.uv_offset; /* interleaved CbCr, half size */
+        f.v = f.u + 1;
+        f.uv_stride = (int)buf->framedesc.nv12.uv_stride;
+        f.uv_step = 2;
+        f.uv_xshift = f.uv_yshift = 1;
     } else if (buf->frametype == CAMERA_FRAMETYPE_YCBYCR) {
         f.y = buf->framebuf;
         f.width = (int)buf->framedesc.ycbycr.width;
         f.height = (int)buf->framedesc.ycbycr.height;
         f.stride = (int)buf->framedesc.ycbycr.stride;
         f.step = 2;
+        f.u = buf->framebuf + 1; /* Y0 Cb Y1 Cr */
+        f.v = buf->framebuf + 3;
+        f.uv_stride = f.stride;
+        f.uv_step = 4;
+        f.uv_xshift = 1;
     } else {
         return;
     }

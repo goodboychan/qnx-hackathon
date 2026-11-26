@@ -92,6 +92,8 @@ int cam_run(frame_cb cb, void *arg, volatile int *stop)
             continue;
         struct frame f = {
             .y = bufs[b.index], .width = width, .height = height, .stride = stride, .step = 2,
+            .u = (const uint8_t *)bufs[b.index] + 1, .v = (const uint8_t *)bufs[b.index] + 3, /* Y0 Cb Y1 Cr */
+            .uv_stride = stride, .uv_step = 4, .uv_xshift = 1,
             .t_capture_ns = (int64_t)b.timestamp.tv_sec * 1000000000LL + (int64_t)b.timestamp.tv_usec * 1000,
         };
         if (!ts_reported) {

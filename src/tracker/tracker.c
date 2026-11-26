@@ -9,7 +9,7 @@
  *
  *   tracker [-d /dev/video0] [-u 5] [-W 640] [-H 480] [-t seconds] [-P prio]
  *           [-i /dev/i2c1 | -i /dev/servo] [-a 0x49] [-k gain] [-s max_step_us] [-x] [-y]
- *           [-T threshold] [-o frames.csv]
+ *           [-T threshold | -r red_min] [-o frames.csv]
  *   Without -i the servos are not driven (dry run); everything else still runs.
  *   Each frame moves a servo by at most -s microseconds (default 20, about 3.6 degrees),
  *   so a noisy detection cannot swing the head. -x / -y flip the pan / tilt direction
@@ -41,7 +41,7 @@ struct sample {
 static struct sample *log_;
 static int nframes;
 static volatile int stop;
-static int prio = 0, threshold = 230;
+static int prio = 0, threshold = 230, red_min = 0; /* red_min > 0: track a red target */
 static double gain = 300.0; /* servo microseconds per unit of normalized error */
 static double max_step = 20; /* servo microseconds per frame */
 static int pan_sign = 1, tilt_sign = -1;
@@ -61,18 +61,30 @@ static void on_signal(int s)
     stop = 1;
 }
 
-/* Centroid of pixels at or above the threshold, sampled every 4th pixel and row. */
+/* Centroid of the target pixels, sampled every 4th pixel and row. The target is either
+ * the brightest pixels (luma >= threshold) or, with -r, strongly red pixels: Cr - Cb >=
+ * red_min. Red separates a target from lamps and screens, which on a video-range camera
+ * all clip at the same luma (235). */
 static int detect(const struct frame *f, float *cx, float *cy)
 {
     long sx = 0, sy = 0, n = 0;
     for (int y = 0; y < f->height; y += 4) {
         const uint8_t *row = f->y + (long)y * f->stride;
-        for (int x = 0; x < f->width; x += 4)
-            if (row[(long)x * f->step] >= threshold) {
+        const long crow = (long)(y >> f->uv_yshift) * f->uv_stride;
+        for (int x = 0; x < f->width; x += 4) {
+            int hit;
+            if (red_min > 0) {
+                const long c = crow + (long)(x >> f->uv_xshift) * f->uv_step;
+                hit = (int)f->v[c] - (int)f->u[c] >= red_min;
+            } else {
+                hit = row[(long)x * f->step] >= threshold;
+            }
+            if (hit) {
                 sx += x;
                 sy += y;
                 n++;
             }
+        }
     }
     if (n < 4)
         return 0;
@@ -155,7 +167,7 @@ int main(int argc, char **argv)
     const char *cam_dev = NULL, *i2c_dev = NULL, *csv = NULL;
     int unit = 5, width = 640, height = 480, addr = 0x49, opt;
     double seconds = 30;
-    while ((opt = getopt(argc, argv, "d:u:W:H:t:P:i:a:k:s:xyT:o:h")) != -1) {
+    while ((opt = getopt(argc, argv, "d:u:W:H:t:P:i:a:k:s:xyT:r:o:h")) != -1) {
         switch (opt) {
         case 'd': cam_dev = optarg; break;
         case 'u': unit = atoi(optarg); break;
@@ -170,12 +182,13 @@ int main(int argc, char **argv)
         case 'x': pan_sign = -pan_sign; break;
         case 'y': tilt_sign = -tilt_sign; break;
         case 'T': threshold = atoi(optarg); break;
+        case 'r': red_min = atoi(optarg); break;
         case 'o': csv = optarg; break;
         default:
             fprintf(stderr,
                     "usage: %s [-d /dev/videoN (Linux)] [-u camera_unit (QNX, 5=USB)] [-W w] [-H h] [-t s] [-P prio]\n"
                     "          [-i i2c_dev | /dev/servo] [-a addr: 0x49 CRICKIT HAT, 0x40 PCA9685] [-k gain]\n"
-                    "          [-s max_step_us] [-x flip pan] [-y flip tilt] [-T luma_threshold] [-o frames.csv]\n",
+                    "          [-s max_step_us] [-x flip pan] [-y flip tilt] [-T luma_threshold | -r red_min] [-o frames.csv]\n",
                     argv[0]);
             return 2;
         }
@@ -190,7 +203,12 @@ int main(int argc, char **argv)
     tilt_us = servo_axis(AXIS_TILT)->home_us;
     servo_set_axis(AXIS_PAN, (int)pan_us);
     servo_set_axis(AXIS_TILT, (int)tilt_us);
-    printf("# %s, servos: %s, prio %d, %.0f s\n", cam_describe(), i2c_dev ? i2c_dev : "dry run", prio, seconds);
+    printf("# %s, servos: %s, prio %d, %.0f s, target: ", cam_describe(), i2c_dev ? i2c_dev : "dry run", prio,
+           seconds);
+    if (red_min > 0)
+        printf("red (Cr - Cb >= %d)\n", red_min);
+    else
+        printf("bright (luma >= %d)\n", threshold);
 
     signal(SIGINT, on_signal);
     signal(SIGTERM, on_signal);
