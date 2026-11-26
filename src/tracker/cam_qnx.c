@@ -41,7 +41,10 @@ int cam_open(const char *dev, int unit, int width, int height)
             chosen = CAMERA_FRAMETYPE_YCBYCR;
     }
     if (chosen == CAMERA_FRAMETYPE_UNSPECIFIED) {
-        fprintf(stderr, "camera offers neither NV12 nor YCbYCr\n");
+        fprintf(stderr, "camera offers neither NV12 nor YCbYCr; offered frame types:");
+        for (i = 0; i < ntypes; i++)
+            fprintf(stderr, " %d", (int)types[i]);
+        fprintf(stderr, " (see camera_frametype_t in camera/camera_defs.h)\n");
         return -1;
     }
     camera_set_vf_property(handle, CAMERA_IMGPROP_FORMAT, chosen);
