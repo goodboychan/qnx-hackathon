@@ -11,7 +11,7 @@ Everything below builds with the QNX SDP 8.0 toolchain and runs on the Pi 5 unde
 | High-resolution timers (`timer_create` + `timer_settime(TIMER_TOLERANCE)` before arming) | `src/rt_loop.c`, `main()`, the `cfg.precise` block | 1 kHz control-loop wake-ups within 5 µs; plain `clock_nanosleep()` is tick-aligned (1 ms) on QNX 8.0 |
 | Thread affinity `ThreadCtl(_NTO_TCTL_RUNMASK)`, syspage `_syspage_ptr`, `ClockPeriod()` | `src/rt_loop.c`, `pin_to_cpu()`, `print_platform()` | Pin the real-time thread to an isolated core, report the platform |
 | QNX Sensor Framework camera API (`camera_open`, `camera_start_viewfinder`, `frametimestamp`) | `src/tracker/cam_qnx.c` | USB webcam frames (camera unit 5) with monotonic capture timestamps |
-| Resource manager (`resmgr_attach`, `iofunc`, thread pool) | `src/servod/servod.c` | `/dev/servo/pan` and `/dev/servo/tilt`: servos as files, with a watchdog that parks them if the vision process dies |
+| Resource manager (`resmgr_attach`, `iofunc`, thread pool) | `src/servod/servod.c` | `/dev/servo/pan` and `/dev/servo/tilt`: servos as files; servod clamps every command, ramps every move, and brings the head home if the vision process dies |
 | BSP I2C resource manager (`devctl(DCMD_I2C_SEND)`) | `src/tracker/servo.c`, `i2c_write()` | Drive the PCA9685 servo controller |
 | Process isolation and restart | `tools/demo_failover.sh` | Kill the vision process; the servos stay safe and it comes back |
 | `on -C`, `slay`, `pidin`, QSTI on Pi 5 | `tools/run_suite.sh`, `docs/` | Benchmark orchestration on the target |
@@ -73,7 +73,7 @@ QNX has the shortest and most repeatable worst case in every condition; Linux ha
 | --- | --- |
 | Raspberry Pi 5 8 GB | Two microSD cards: QNX 8.0 QSTI and Raspberry Pi OS (swap to switch OS) |
 | USB webcam | Logitech C922 for now (camera unit 5 on QNX, `/dev/video0` on Linux); Nova's eye camera later |
-| Adafruit CRICKIT HAT + pan/tilt servos | Replaces Nova's Mini Mega and servo/power board; servos on CRICKIT ports 1 (pan) and 2 (tilt), powered from its 5 V DC jack. A PCA9685 also works (`-a 0x40`) |
+| Adafruit CRICKIT HAT + Nova's servos | Replaces Nova's Mini Mega and servo/power board. Port 1 face yaw (pan), port 4 face nod joint (tilt), port 3 neck lift (held); powered from its own 5 V DC jack, wired to the Pi with SDA, SCL and GND only. Servo map in [docs/06](docs/06-tracker.md). A PCA9685 also works (`-a 0x40`) |
 | 5 V / 4 A USB-C supply | A 5 V / 3 A PD charger undervolted the board |
 
 ## Guides
