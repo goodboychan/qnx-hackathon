@@ -141,7 +141,7 @@ static void on_frame(const struct frame *f, void *arg)
      * brings the face back toward centre as the neck catches up. */
     const struct axis_cfg *pc = servo_axis(AXIS_PAN), *bc = servo_axis(AXIS_BASE);
     const double off = pan_us - pc->home_us;
-    if (base_gain > 0 && (off > BASE_DEADBAND_US || off < -BASE_DEADBAND_US))
+    if (found && base_gain > 0 && (off > BASE_DEADBAND_US || off < -BASE_DEADBAND_US)) /* only with a target */
         base_us = clamp(base_us - clamp(base_gain * off, -BASE_MAX_STEP_US, BASE_MAX_STEP_US), bc->min_us,
                         bc->max_us);
     servo_set_axis(AXIS_PAN, (int)pan_us);
