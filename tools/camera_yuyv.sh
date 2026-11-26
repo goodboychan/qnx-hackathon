@@ -36,6 +36,7 @@ sed -n '/^begin SENSOR_UNIT_5/,/^end SENSOR_UNIT_5/p' "$DST"
 slay -f sensor
 sleep 1
 # same options as /system/etc/startup/post_startup.sh, with the modified configuration
-sensor -U 521:521 -b external -r /data/share/sensor -c "$DST"
+# (detached from this shell's output, so a remote ssh session can return)
+sensor -U 521:521 -b external -r /data/share/sensor -c "$DST" </dev/null >/dev/null 2>&1
 waitfor /dev/sensor/camera1 5 >/dev/null 2>&1
 echo "sensor service restarted with $DST"
