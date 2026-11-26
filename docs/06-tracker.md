@@ -139,3 +139,28 @@ With Nova's own camera (`tools/camera_yuyv.sh`), a phone showing a full-screen r
 The head kept the target near the image centre: median distance 0.05 of the frame width (pan) and 0.06 of the height (tilt), 90th percentile 0.24 and 0.26. Pan used its whole range (1200 to 1800 µs) and was at a limit in 455 frames, when the target was further out than the head may turn. Per-frame data: `results/2026-11-27-nova/qnx-red-target-40s.csv`.
 
 An earlier run stopped receiving frames after 10.7 s, at the moment the head turned to its right limit: the USB cable to the camera was pulled tight, and the QNX camera service does not recover from the camera dropping off the bus until it is restarted (`tools/camera_yuyv.sh`). With slack in the cable the camera ran the full 40 s while the head moved.
+
+## Face tracking (UltraFace on ONNX Runtime)
+
+`tracker -F models/ultraface/version-RFB-320.onnx` tracks a face instead of a red or bright target. `src/tracker/face_ort.c` samples the camera frame down to 320x240, converts it to RGB, runs the UltraFace RFB-320 detector through the ONNX Runtime C API, and steers toward the best-scoring face (the boxes overlapping it are averaged for a steadier centre). The model and its MIT licence are in `models/ultraface/`.
+
+ONNX Runtime 1.24.4 on both systems:
+
+- QNX 8.0: the `onnxruntime` package from the QNX open-source repository (`sudo apk add onnxruntime` on the target). For cross-compiling, `sh tools/fetch_onnxruntime.sh` puts its headers and library in `third_party/onnxruntime-qnx`, and the Makefile builds tracker with `-F` when it finds them.
+- Linux: the same script extracts `libonnxruntime` from the official 1.24.4 wheel (aarch64) into `third_party/onnxruntime-linux`; build natively on the Pi.
+
+`-j N` sets the inference threads. With `-j 1` (default) inference runs inside the camera callback thread, so on QNX it runs at the tracker's priority and nothing else is scheduled on its behalf.
+
+First timing on QNX (2026-11-27, 640x480 camera at 29.4 fps, no servos, 5 s per row; "detect" is the whole detector: down-sampling, colour conversion, inference and box decoding):
+
+| Model | Threads | detect avg | p99 | max |
+| --- | --- | --- | --- | --- |
+| RFB-320 | 1 | 26.3 ms | 26.7 ms | 29.1 ms |
+| RFB-320 | 2 | 18.3 ms | 19.1 ms | 20.7 ms |
+| RFB-320 | 4 | 18.4 ms | 18.8 ms | 21.2 ms |
+| slim-320 | 1 | 23.1 ms | 23.3 ms | 24.9 ms |
+| slim-320 | 2 | 16.4 ms | 17.0 ms | 18.8 ms |
+
+Every configuration keeps up with the camera (no frames dropped). With one thread the detector time varies by less than half a millisecond between the median and the 99th percentile. With no face in view, slim-320 reported a face in 30 to 40 of 136 frames at score 0.7 and RFB-320 in 0 or 1, so RFB-320 is the default.
+
+The QNX onnxruntime package prints several hundred "Schema error ... already registered" lines while a session is created (its `libonnx` registers the operator schemas twice) and warns that it does not recognise the CPU vendor; neither affects the results. `face_ort.c` hides stderr during session creation; `TRACKER_ORT_VERBOSE=1` shows it.

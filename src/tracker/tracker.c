@@ -1,20 +1,23 @@
 /*
- * tracker: point a pan/tilt head at the brightest spot in a USB webcam image, and time
- * every stage of the loop on QNX 8.0 or Linux from one source.
+ * tracker: point Nova's head at a target seen by its camera, and time every stage of the
+ * loop on QNX 8.0 or Linux from one source.
  *
  * Per frame:  capture (driver timestamp) -> callback (frame handed to us)
- *             -> detect (luma centroid of the brightest pixels) -> servo command written.
+ *             -> detect (target centre in the image) -> servo command written.
  * At the end it prints percentiles of each stage, the end-to-end capture->servo latency
  * and the frame-interval jitter; -o writes one CSV row per frame.
  *
  *   tracker [-d /dev/video0] [-u 5] [-W 640] [-H 480] [-t seconds] [-P prio]
  *           [-i /dev/i2c1 | -i /dev/servo] [-a 0x49] [-k gain] [-s max_step_us] [-x] [-y]
- *           [-T threshold | -r red_min] [-o frames.csv]
+ *           [-T threshold | -r red_min | -F face_model.onnx [-j threads] [-c min_score]]
+ *           [-o frames.csv]
  *   Without -i the servos are not driven (dry run); everything else still runs.
- *   Each frame moves a servo by at most -s microseconds (default 20, about 3.6 degrees),
- *   so a noisy detection cannot swing the head. -x / -y flip the pan / tilt direction
- *   if the camera is mounted differently. On Nova, pan is the neck yaw and tilt the face
- *   nod joint (see servo.c); the face yaw does not turn the camera and is held still.
+ *   Targets: the brightest spot (-T, default), a red object (-r), or a face (-F: UltraFace
+ *   on ONNX Runtime, face_ort.c; -j inference threads, default 1 = in the camera thread).
+ *   Each frame moves a servo by at most -s microseconds, so a noisy detection cannot swing
+ *   the head. -x / -y flip the pan / tilt direction if the camera is mounted differently.
+ *   On Nova, pan is the neck yaw and tilt the face nod joint (see servo.c); the face yaw
+ *   does not turn the camera and is held still.
  *
  * Copyright 2026 Chanseok Kang
  * SPDX-License-Identifier: Apache-2.0
@@ -43,6 +46,9 @@ static struct sample *log_;
 static int nframes;
 static volatile int stop;
 static int prio = 0, threshold = 230, red_min = 0; /* red_min > 0: track a red target */
+static const char *face_model;                     /* -F: track a face with this model */
+static int face_threads = 1;
+static float face_min = 0.7f;
 static double gain = 80.0; /* servo us per unit of normalized error and frame (Nova: 100 us ~ 0.2 of the image) */
 static double max_step = 20; /* servo microseconds per frame */
 static int pan_sign = 1, tilt_sign = 1;
@@ -68,6 +74,12 @@ static void on_signal(int s)
  * all clip at the same luma (235). */
 static int detect(const struct frame *f, float *cx, float *cy)
 {
+#ifdef HAVE_ORT
+    if (face_model) {
+        float score;
+        return face_detect(f, face_min, cx, cy, &score) > 0;
+    }
+#endif
     long sx = 0, sy = 0, n = 0;
     for (int y = 0; y < f->height; y += 4) {
         const uint8_t *row = f->y + (long)y * f->stride;
@@ -168,7 +180,7 @@ int main(int argc, char **argv)
     const char *cam_dev = NULL, *i2c_dev = NULL, *csv = NULL;
     int unit = 5, width = 640, height = 480, addr = 0x49, opt;
     double seconds = 30;
-    while ((opt = getopt(argc, argv, "d:u:W:H:t:P:i:a:k:s:xyT:r:o:h")) != -1) {
+    while ((opt = getopt(argc, argv, "d:u:W:H:t:P:i:a:k:s:xyT:r:F:j:c:o:h")) != -1) {
         switch (opt) {
         case 'd': cam_dev = optarg; break;
         case 'u': unit = atoi(optarg); break;
@@ -184,13 +196,17 @@ int main(int argc, char **argv)
         case 'y': tilt_sign = -tilt_sign; break;
         case 'T': threshold = atoi(optarg); break;
         case 'r': red_min = atoi(optarg); break;
+        case 'F': face_model = optarg; break;
+        case 'j': face_threads = atoi(optarg) > 0 ? atoi(optarg) : 1; break;
+        case 'c': face_min = (float)atof(optarg); break;
         case 'o': csv = optarg; break;
         default:
             fprintf(stderr,
                     "usage: %s [-d /dev/videoN (Linux)] [-u camera_unit (QNX, 5=USB)] [-W w] [-H h] [-t s] [-P prio]\n"
                     "          [-i i2c_dev | /dev/servo] [-a addr: 0x49 CRICKIT HAT, 0x40 PCA9685] [-k gain]\n"
                     "          [-s max_step_us] [-x flip pan] [-y flip tilt]\n"
-                    "          [-T luma_threshold | -r red_min] [-o frames.csv]\n",
+                    "          [-T luma_threshold | -r red_min | -F face_model.onnx [-j threads] [-c min_score]]\n"
+                    "          [-o frames.csv]\n",
                     argv[0]);
             return 2;
         }
@@ -201,6 +217,15 @@ int main(int argc, char **argv)
         return 1;
     if (servo_open(i2c_dev, addr) != 0)
         return 1;
+    if (face_model) {
+#ifdef HAVE_ORT
+        if (face_open(face_model, face_threads) != 0)
+            return 1;
+#else
+        fprintf(stderr, "this tracker was built without ONNX Runtime (see tools/fetch_onnxruntime.sh)\n");
+        return 1;
+#endif
+    }
     pan_us = servo_axis(AXIS_PAN)->home_us; /* start looking straight ahead */
     tilt_us = servo_axis(AXIS_TILT)->home_us;
     servo_set_axis(AXIS_PAN, (int)pan_us);
@@ -208,7 +233,12 @@ int main(int argc, char **argv)
     servo_set_axis(AXIS_FACE, servo_axis(AXIS_FACE)->home_us); /* unused joint: hold it at home */
     printf("# %s, servos: %s, prio %d, %.0f s, target: ", cam_describe(), i2c_dev ? i2c_dev : "dry run", prio,
            seconds);
-    if (red_min > 0)
+    if (face_model) {
+#ifdef HAVE_ORT
+        printf("face (%s, %s, %d thread%s, score >= %.2f)\n", face_model, face_describe(), face_threads,
+               face_threads > 1 ? "s" : "", face_min);
+#endif
+    } else if (red_min > 0)
         printf("red (Cr - Cb >= %d)\n", red_min);
     else
         printf("bright (luma >= %d)\n", threshold);
@@ -220,6 +250,10 @@ int main(int argc, char **argv)
     cam_run(on_frame, NULL, &stop);
     cam_close();
     servo_close();
+#ifdef HAVE_ORT
+    if (face_model)
+        face_close();
+#endif
 
     int n = nframes, found = 0;
     int64_t *v = malloc(sizeof(int64_t) * (size_t)(n > 0 ? n : 1));

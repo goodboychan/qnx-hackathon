@@ -3,3 +3,4 @@
 *.tar.gz*
 .qsc_auth
 build/
+third_party/

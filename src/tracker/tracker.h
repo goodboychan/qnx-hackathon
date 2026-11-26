@@ -48,6 +48,14 @@ struct axis_cfg {
 const struct axis_cfg *servo_axis(int axis); /* valid after servo_open() */
 int servo_set_axis(int axis, int pulse_us);  /* clamped to the axis limits */
 
+/* Face detector (face_ort.c, UltraFace on ONNX Runtime). Built only when ONNX Runtime is
+ * available (HAVE_ORT, see tools/fetch_onnxruntime.sh). face_detect() returns 1 with the
+ * face centre in [-0.5, 0.5] when a face scores at least min_score, 0 if none, -1 on error. */
+int face_open(const char *model, int threads);
+int face_detect(const struct frame *f, float min_score, float *cx, float *cy, float *score);
+const char *face_describe(void);
+void face_close(void);
+
 int64_t now_ns(void);
 
 #endif

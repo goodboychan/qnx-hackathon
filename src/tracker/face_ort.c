@@ -1,0 +1,254 @@
+/*
+ * Face detector for tracker: UltraFace (Ultra-Light-Fast-Generic-Face-Detector-1MB,
+ * models/ultraface, MIT licence) run on the CPU through the ONNX Runtime C API.
+ * The same file builds for QNX 8.0 (onnxruntime package from the QNX repository) and
+ * Linux (the official onnxruntime build), so inference cost can be compared directly.
+ *
+ * Per frame: the camera image (NV12 or YUYV) is sampled down to the model's input size
+ * (320x240), converted to RGB and normalised as UltraFace expects ((x - 127) / 128, planar
+ * CHW); the model returns a score and a box (normalised corners) for each of its anchors.
+ * The best-scoring face, refined by averaging the boxes that overlap it, is the target.
+ *
+ * Inference runs in the calling thread when threads == 1, so on QNX it inherits the
+ * tracker's real-time priority; more threads use ONNX Runtime's own pool (not spinning).
+ *
+ * Copyright 2026 Chanseok Kang
+ * SPDX-License-Identifier: Apache-2.0
+ */
+#include <fcntl.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+#include <onnxruntime_c_api.h>
+
+#include "tracker.h"
+
+static const OrtApi *ort;
+static OrtEnv *env;
+static OrtSession *session;
+static OrtMemoryInfo *meminfo;
+static OrtValue *input;
+static float *in_buf;
+static int in_w, in_h;
+static char *in_name, *out_name[2]; /* out_name[0] = scores, out_name[1] = boxes */
+
+/* The QNX onnxruntime package prints hundreds of harmless "Schema error ... already
+ * registered" lines (its libonnx registers the operator schemas twice) while the
+ * environment and session are created. Hide stderr for those two calls; errors still come
+ * back as OrtStatus and are printed. TRACKER_ORT_VERBOSE=1 shows everything. */
+static int quiet_begin(void)
+{
+    if (getenv("TRACKER_ORT_VERBOSE"))
+        return -1;
+    fflush(stderr);
+    const int saved = dup(2), devnull = open("/dev/null", O_WRONLY);
+    if (devnull >= 0) {
+        dup2(devnull, 2);
+        close(devnull);
+    }
+    return saved;
+}
+
+static void quiet_end(int saved)
+{
+    if (saved < 0)
+        return;
+    fflush(stderr);
+    dup2(saved, 2);
+    close(saved);
+}
+
+static int ok(OrtStatus *st)
+{
+    if (!st)
+        return 1;
+    fprintf(stderr, "onnxruntime: %s\n", ort->GetErrorMessage(st));
+    ort->ReleaseStatus(st);
+    return 0;
+}
+
+int face_open(const char *model, int threads)
+{
+    const OrtApiBase *base = OrtGetApiBase();
+    ort = base ? base->GetApi(ORT_API_VERSION) : NULL;
+    if (!ort) {
+        fprintf(stderr, "onnxruntime: C API version %d not available\n", ORT_API_VERSION);
+        return -1;
+    }
+    OrtSessionOptions *opt = NULL;
+    int q = quiet_begin();
+    OrtStatus *st = ort->CreateEnv(ORT_LOGGING_LEVEL_WARNING, "tracker", &env);
+    quiet_end(q);
+    if (!ok(st) || !ok(ort->CreateSessionOptions(&opt)) || !ok(ort->SetIntraOpNumThreads(opt, threads)) ||
+        !ok(ort->SetInterOpNumThreads(opt, 1)) || !ok(ort->SetSessionGraphOptimizationLevel(opt, ORT_ENABLE_ALL)) ||
+        /* idle pool threads sleep instead of spinning, so they do not steal the CPU */
+        !ok(ort->AddSessionConfigEntry(opt, "session.intra_op.allow_spinning", "0")))
+        return -1;
+    q = quiet_begin();
+    st = ort->CreateSession(env, model, opt, &session);
+    quiet_end(q);
+    ort->ReleaseSessionOptions(opt);
+    if (!ok(st))
+        return -1;
+
+    OrtAllocator *alloc;
+    size_t nin = 0, nout = 0;
+    if (!ok(ort->GetAllocatorWithDefaultOptions(&alloc)) || !ok(ort->SessionGetInputCount(session, &nin)) ||
+        !ok(ort->SessionGetOutputCount(session, &nout)))
+        return -1;
+    if (nin != 1 || nout != 2) {
+        fprintf(stderr, "%s: expected 1 input and 2 outputs (scores, boxes), got %zu and %zu\n", model, nin, nout);
+        return -1;
+    }
+    if (!ok(ort->SessionGetInputName(session, 0, alloc, &in_name)))
+        return -1;
+    OrtTypeInfo *ti;
+    const OrtTensorTypeAndShapeInfo *tsi;
+    int64_t dims[4];
+    size_t nd = 0;
+    if (!ok(ort->SessionGetInputTypeInfo(session, 0, &ti)) || !ok(ort->CastTypeInfoToTensorInfo(ti, &tsi)) ||
+        !ok(ort->GetDimensionsCount(tsi, &nd)) || nd != 4 || !ok(ort->GetDimensions(tsi, dims, 4)) || dims[1] != 3) {
+        fprintf(stderr, "%s: expected a 1x3xHxW float input\n", model);
+        return -1;
+    }
+    ort->ReleaseTypeInfo(ti);
+    in_h = (int)dims[2];
+    in_w = (int)dims[3];
+
+    /* UltraFace names its outputs "scores" and "boxes"; fall back to that order otherwise */
+    for (size_t i = 0; i < 2; i++) {
+        char *name;
+        if (!ok(ort->SessionGetOutputName(session, i, alloc, &name)))
+            return -1;
+        const int is_boxes = strstr(name, "box") != NULL;
+        const int is_scores = strstr(name, "score") != NULL;
+        out_name[is_boxes ? 1 : is_scores ? 0 : (int)i] = name;
+    }
+    if (!out_name[0] || !out_name[1]) {
+        fprintf(stderr, "%s: cannot tell the scores and boxes outputs apart\n", model);
+        return -1;
+    }
+
+    const size_t n = (size_t)3 * in_w * in_h;
+    in_buf = malloc(n * sizeof *in_buf);
+    const int64_t shape[4] = { 1, 3, in_h, in_w };
+    if (!in_buf || !ok(ort->CreateCpuMemoryInfo(OrtArenaAllocator, OrtMemTypeDefault, &meminfo)) ||
+        !ok(ort->CreateTensorWithDataAsOrtValue(meminfo, in_buf, n * sizeof *in_buf, shape, 4,
+                                                ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT, &input)))
+        return -1;
+    return 0;
+}
+
+const char *face_describe(void)
+{
+    static char d[96];
+    snprintf(d, sizeof d, "%dx%d input, ONNX Runtime %s", in_w, in_h, OrtGetApiBase()->GetVersionString());
+    return d;
+}
+
+static float clampf(float v, float lo, float hi)
+{
+    return v < lo ? lo : v > hi ? hi : v;
+}
+
+/* Camera frame -> RGB, normalised, planar, at the model's input size (nearest sample).
+ * YCbCr to RGB with BT.601 video-range coefficients (Y 16..235), which is what the
+ * camera delivers. */
+static void preprocess(const struct frame *f)
+{
+    float *r = in_buf, *g = in_buf + in_w * in_h, *b = in_buf + 2 * in_w * in_h;
+    for (int oy = 0; oy < in_h; oy++) {
+        const int y = oy * f->height / in_h;
+        const uint8_t *row = f->y + (long)y * f->stride;
+        const long crow = (long)(y >> f->uv_yshift) * f->uv_stride;
+        for (int ox = 0; ox < in_w; ox++) {
+            const int x = ox * f->width / in_w;
+            const long c = crow + (long)(x >> f->uv_xshift) * f->uv_step;
+            const float Y = 1.164f * ((float)row[(long)x * f->step] - 16.0f);
+            const float U = (float)f->u[c] - 128.0f, V = (float)f->v[c] - 128.0f;
+            const float R = clampf(Y + 1.596f * V, 0, 255);
+            const float G = clampf(Y - 0.392f * U - 0.813f * V, 0, 255);
+            const float B = clampf(Y + 2.017f * U, 0, 255);
+            *r++ = (R - 127.0f) / 128.0f;
+            *g++ = (G - 127.0f) / 128.0f;
+            *b++ = (B - 127.0f) / 128.0f;
+        }
+    }
+}
+
+static float iou(const float *a, const float *b)
+{
+    const float x1 = a[0] > b[0] ? a[0] : b[0], y1 = a[1] > b[1] ? a[1] : b[1];
+    const float x2 = a[2] < b[2] ? a[2] : b[2], y2 = a[3] < b[3] ? a[3] : b[3];
+    const float inter = (x2 > x1 && y2 > y1) ? (x2 - x1) * (y2 - y1) : 0;
+    const float ua = (a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - inter;
+    return ua > 0 ? inter / ua : 0;
+}
+
+int face_detect(const struct frame *f, float min_score, float *cx, float *cy, float *score)
+{
+    preprocess(f);
+    OrtValue *out[2] = { NULL, NULL };
+    const char *in_names[1] = { in_name };
+    const char *out_names[2] = { out_name[0], out_name[1] };
+    if (!ok(ort->Run(session, NULL, in_names, (const OrtValue *const *)&input, 1, out_names, 2, out)))
+        return -1;
+
+    float *scores, *boxes;
+    OrtTensorTypeAndShapeInfo *info;
+    size_t n = 0;
+    int found = 0;
+    if (ok(ort->GetTensorMutableData(out[0], (void **)&scores)) &&
+        ok(ort->GetTensorMutableData(out[1], (void **)&boxes)) && ok(ort->GetTensorTypeAndShape(out[1], &info)) &&
+        ok(ort->GetTensorShapeElementCount(info, &n))) {
+        ort->ReleaseTensorTypeAndShapeInfo(info);
+        n /= 4; /* anchors */
+        size_t best = 0;
+        for (size_t i = 1; i < n; i++) /* scores: [background, face] per anchor */
+            if (scores[2 * i + 1] > scores[2 * best + 1])
+                best = i;
+        if (n > 0 && scores[2 * best + 1] >= min_score) {
+            /* average the confident boxes that overlap the best one: a steadier centre */
+            const float *bb = boxes + 4 * best;
+            float sw = 0, sx = 0, sy = 0;
+            for (size_t i = 0; i < n; i++) {
+                const float s = scores[2 * i + 1];
+                const float *b = boxes + 4 * i;
+                if (s >= min_score && iou(b, bb) > 0.5f) {
+                    sw += s;
+                    sx += s * (b[0] + b[2]) * 0.5f;
+                    sy += s * (b[1] + b[3]) * 0.5f;
+                }
+            }
+            *cx = sx / sw - 0.5f;
+            *cy = sy / sw - 0.5f;
+            *score = scores[2 * best + 1];
+            found = 1;
+        }
+    }
+    ort->ReleaseValue(out[0]);
+    ort->ReleaseValue(out[1]);
+    return found;
+}
+
+void face_close(void)
+{
+    if (!ort)
+        return;
+    if (input)
+        ort->ReleaseValue(input);
+    if (meminfo)
+        ort->ReleaseMemoryInfo(meminfo);
+    if (session)
+        ort->ReleaseSession(session);
+    if (env)
+        ort->ReleaseEnv(env);
+    free(in_buf);
+    input = NULL;
+    meminfo = NULL;
+    session = NULL;
+    env = NULL;
+    in_buf = NULL;
+}
