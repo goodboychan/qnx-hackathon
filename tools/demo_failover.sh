@@ -8,7 +8,7 @@
 # 1. servod owns the servos and exposes /dev/servo/{pan,tilt}.
 # 2. tracker (camera -> detect -> write /dev/servo/*) runs under a respawn loop.
 # 3. After kill_after_s seconds tracker is killed with SIGKILL, as a crash would.
-# 4. servod's watchdog parks both servos at neutral within watchdog_ms; 3 s later the
+# 4. servod's watchdog ramps the head back home within watchdog_ms; 3 s later the
 #    loop restarts tracker, which reopens the camera ("first frame N ms after start")
 #    and resumes tracking.
 # Every step is printed with a CLOCK_MONOTONIC-like timestamp from `date +%s` plus

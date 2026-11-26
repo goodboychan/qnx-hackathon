@@ -3,8 +3,11 @@
 #
 #   sudo /bin/sh servo_check.sh [i2c_dev] [addr]     default: /dev/i2c1 0x49 (CRICKIT HAT)
 #
-# Starts servod, then moves pan and tilt one at a time: centre, 60 deg, 120 deg, centre.
-# Watch that the right joint moves in the right direction and nothing binds at the ends.
+# Starts servod (which limits every pulse and ramps every move), then moves pan and tilt
+# one at a time a little either side of home and back. Watch that the right joint moves in
+# the right direction and nothing binds. Nova on the CRICKIT: pan = port 1 (home 1500 us),
+# tilt = port 4 (home 1650 us); the neck (port 3) must already be held, e.g. with
+# `crickit -i /dev/i2c1 set 3 800` while the head is supported.
 # Use 0x40 for a PCA9685 board instead of the CRICKIT HAT.
 #
 # Copyright 2026 Chanseok Kang
@@ -13,14 +16,13 @@ BIN=${BIN:-/data/home/qnxuser/bin}
 I2C=${1:-/dev/i2c1}
 ADDR=${2:-0x49}
 
-$BIN/servod -i "$I2C" -a "$ADDR" -t 5000 -v &
+$BIN/servod -i "$I2C" -a "$ADDR" -t 60000 -s 5 -v &
 SERVOD=$!
 sleep 2
-for axis in pan tilt; do
-    for pos in 90d 60d 120d 90d; do
-        echo "$axis -> $pos"
-        echo "$pos" > /dev/servo/$axis
-        sleep 1
-    done
+for step in "pan 1350" "pan 1650" "pan 1500" "tilt 1550" "tilt 1750" "tilt 1650"; do
+    set -- $step
+    echo "$1 -> $2 us"
+    echo "$2" > /dev/servo/$1
+    sleep 2
 done
 kill $SERVOD

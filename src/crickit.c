@@ -3,6 +3,7 @@
  *
  *   crickit -i /dev/i2c1 info            hardware ID and firmware version
  *   crickit -i /dev/i2c1 set PORT US     servo port 1-4 to a pulse width in microseconds
+ *   crickit -i /dev/i2c1 ramp PORT FROM TO MS   move smoothly, one step per 20 ms servo frame
  *   crickit -i /dev/i2c1 off PORT        stop the pulses on a port (servo goes limp)
  *   crickit -i /dev/i2c1 led R G B       set the on-board NeoPixel (checks that writes work)
  *
@@ -121,7 +122,7 @@ static int set_led(int r, int g, int b)
 
 static int usage(const char *p)
 {
-    fprintf(stderr, "usage: %s -i i2c_dev [-a addr] info | set PORT(1-4) US(500-2500) | off PORT | led R G B\n", p);
+    fprintf(stderr, "usage: %s -i i2c_dev [-a addr] info | set PORT(1-4) US(500-2500) | ramp PORT FROM TO MS | off PORT | led R G B\n", p);
     return 2;
 }
 
@@ -180,6 +181,23 @@ int main(int argc, char **argv)
             return 1;
         }
         printf("port %d -> %s%d us\n", port, us ? "" : "off, ", us);
+        return 0;
+    }
+    if (strcmp(cmd, "ramp") == 0 && optind + 4 < argc) {
+        const int port = atoi(argv[optind + 1]), from = atoi(argv[optind + 2]), to = atoi(argv[optind + 3]);
+        const int ms = atoi(argv[optind + 4]);
+        if (port < 1 || port > 4 || from < 500 || from > 2500 || to < 500 || to > 2500 || ms < 0)
+            return usage(argv[0]);
+        const int steps = ms / 20 > 0 ? ms / 20 : 1; /* one update per 50 Hz servo frame */
+        for (int i = 1; i <= steps; i++) {
+            rc = set_pulse(port, from + (to - from) * i / steps);
+            if (rc) {
+                fprintf(stderr, "port %d: %s\n", port, strerror(rc));
+                return 1;
+            }
+            usleep(20000);
+        }
+        printf("port %d ramped %d -> %d us in %d ms\n", port, from, to, ms);
         return 0;
     }
     if (strcmp(cmd, "led") == 0 && optind + 3 < argc) {

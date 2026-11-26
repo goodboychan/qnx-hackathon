@@ -9,6 +9,11 @@
  * instead of a PCA9685: the TIMER module sets a 50 Hz PWM on the servo pins and a
  * 16-bit duty cycle per pin. Channels 0-3 map to CRICKIT servo ports 1-4.
  *
+ * The seesaw keeps generating the last pulse on every port until it is told otherwise
+ * or powered off, so opening the CRICKIT does NOT reset it: a reset would drop the
+ * pulse that holds Nova's neck up (port 3, set once with tools `crickit`) and the head
+ * would fall forward.
+ *
  * Copyright 2026 Chanseok Kang
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -35,8 +40,6 @@
 #define SERVO_HZ 50
 
 #define CRICKIT_ADDR 0x49
-#define SEESAW_STATUS_BASE 0x00
-#define SEESAW_STATUS_SWRST 0x7F
 #define SEESAW_TIMER_BASE 0x08
 #define SEESAW_TIMER_PWM 0x01
 #define SEESAW_TIMER_FREQ 0x02
@@ -45,6 +48,19 @@
 static const uint8_t crickit_servo_pin[4] = { 3, 2, 1, 0 };
 
 static int fd = -1, slave = 0x40, dry = 1, crickit = 0;
+
+/* Nova on the CRICKIT HAT, measured 2026-11-27: port 1 face yaw (pulse up = head turns to
+ * its right), port 4 face nod joint (pulse up = face looks up). Port 2 (face pitch push
+ * rod) binds and is left off; port 3 holds the neck at 800 us. */
+static const struct axis_cfg crickit_axes[AXIS_COUNT] = {
+    { "pan", 0, 1500, 1200, 1800 },
+    { "tilt", 3, 1650, 1450, 1850 },
+};
+static const struct axis_cfg pca_axes[AXIS_COUNT] = {
+    { "pan", 0, 1500, 600, 2400 },
+    { "tilt", 1, 1500, 600, 2400 },
+};
+static const struct axis_cfg *axes = pca_axes;
 static int servod_fd[2] = { -1, -1 }; /* /dev/servo/{pan,tilt} when going through servod */
 
 static int i2c_write(const uint8_t *buf, int len)
@@ -79,6 +95,7 @@ int servo_open(const char *dev, int addr)
 {
     slave = addr;
     crickit = addr == CRICKIT_ADDR;
+    axes = crickit ? crickit_axes : pca_axes;
     dry = dev == NULL;
     if (dry)
         return 0;
@@ -106,10 +123,8 @@ int servo_open(const char *dev, int addr)
         return -1;
     }
 #endif
-    if (crickit) {
-        const uint8_t reset[3] = { SEESAW_STATUS_BASE, SEESAW_STATUS_SWRST, 0xFF };
-        int rc = i2c_write(reset, 3);
-        usleep(500000); /* seesaw restarts after a software reset */
+    if (crickit) { /* no software reset: it would release the neck (see above) */
+        int rc = 0;
         for (int ch = 0; ch < 4 && !rc; ch++) {
             const uint8_t freq[5] = { SEESAW_TIMER_BASE, SEESAW_TIMER_FREQ, crickit_servo_pin[ch], 0, SERVO_HZ };
             rc = i2c_write(freq, 5);
@@ -135,11 +150,8 @@ int servo_open(const char *dev, int addr)
 
 int servo_set_us(int channel, int pulse_us)
 {
-    if (channel >= 0 && channel < 2 && servod_fd[channel] >= 0) {
-        char buf[16];
-        int n = snprintf(buf, sizeof buf, "%d", pulse_us);
-        return write(servod_fd[channel], buf, (size_t)n) == n ? 0 : errno;
-    }
+    if (servod_fd[0] >= 0) /* through servod only the two axes are reachable */
+        return channel >= 0 && channel < AXIS_COUNT ? servo_set_axis(channel, pulse_us) : EINVAL;
     if (crickit) {
         if (channel < 0 || channel > 3)
             return EINVAL;
@@ -151,6 +163,28 @@ int servo_set_us(int channel, int pulse_us)
     const int off = pulse_us * 4096 / (1000000 / SERVO_HZ);
     const uint8_t b[5] = { (uint8_t)(PCA_LED0_ON_L + 4 * channel), 0, 0, (uint8_t)(off & 0xff), (uint8_t)(off >> 8) };
     return i2c_write(b, 5);
+}
+
+const struct axis_cfg *servo_axis(int axis)
+{
+    return axis >= 0 && axis < AXIS_COUNT ? &axes[axis] : NULL;
+}
+
+int servo_set_axis(int axis, int pulse_us)
+{
+    const struct axis_cfg *a = servo_axis(axis);
+    if (!a)
+        return EINVAL;
+    if (pulse_us < a->min_us)
+        pulse_us = a->min_us;
+    if (pulse_us > a->max_us)
+        pulse_us = a->max_us;
+    if (servod_fd[axis] >= 0) { /* servod applies its own limits and slew rate */
+        char buf[16];
+        int n = snprintf(buf, sizeof buf, "%d", pulse_us);
+        return write(servod_fd[axis], buf, (size_t)n) == n ? 0 : errno;
+    }
+    return servo_set_us(a->channel, pulse_us);
 }
 
 void servo_close(void)

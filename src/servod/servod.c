@@ -7,11 +7,16 @@
  * write() is a message to this process, delivered at the client's priority
  * (priority inheritance), so the vision process never touches the I2C bus itself.
  *
- * Safety: if no command arrives for -t milliseconds after the first one, both servos
- * go back to neutral (1500 us). A crashed or hung vision process therefore leaves the
- * head in a safe pose instead of wherever it was last pointed.
+ * Safety, all enforced here rather than trusted to clients:
+ *  - limits: every pulse is clamped to the axis range (servo.c), so no client can drive
+ *    a joint into its mechanical stop;
+ *  - slew rate: a 50 Hz thread moves each servo toward its target by at most -s
+ *    microseconds per 20 ms servo frame, so every move is a ramp, never a jump;
+ *  - watchdog: if no command arrives for -t milliseconds after the first one, both axes
+ *    ramp back to their home pose (head looking straight ahead). A crashed or hung vision
+ *    process therefore leaves the head in a safe pose instead of wherever it last pointed.
  *
- *   servod [-i /dev/i2c1] [-a 0x40] [-t timeout_ms] [-v]
+ *   servod [-i /dev/i2c1] [-a 0x49] [-t timeout_ms] [-s slew_us_per_frame] [-v]
  *   Without -i it runs as a dry run (no I2C), which is enough to test clients.
  *
  * Copyright 2026 Chanseok Kang
@@ -32,35 +37,26 @@
 
 #include "../tracker/tracker.h"
 
-#define NEUTRAL_US 1500
-#define MIN_US 500
-#define MAX_US 2500
+#define FRAME_US 20000 /* one 50 Hz servo frame */
 
 struct servo_attr {
     iofunc_attr_t attr; /* must be first */
-    int channel;
-    const char *name;
-    atomic_int pulse_us;
+    int axis;
+    const struct axis_cfg *cfg;
+    atomic_int target_us; /* where clients want the servo */
+    atomic_int pulse_us;  /* what is being sent now (ramps toward target_us) */
 };
 
-static struct servo_attr servos[2] = {
-    { .channel = 0, .name = "pan", .pulse_us = NEUTRAL_US },
-    { .channel = 1, .name = "tilt", .pulse_us = NEUTRAL_US },
+static struct servo_attr servos[AXIS_COUNT] = {
+    { .axis = AXIS_PAN },
+    { .axis = AXIS_TILT },
 };
-static pthread_mutex_t bus_lock = PTHREAD_MUTEX_INITIALIZER;
 static atomic_llong last_cmd_ns; /* 0 = no command yet */
-static int timeout_ms = 500, verbose;
+static int timeout_ms = 500, slew_us = 10, verbose;
 
-static void set_pulse(struct servo_attr *s, int us)
+static int clamp_axis(const struct axis_cfg *c, int us)
 {
-    if (us < MIN_US)
-        us = MIN_US;
-    if (us > MAX_US)
-        us = MAX_US;
-    pthread_mutex_lock(&bus_lock); /* one I2C transaction at a time */
-    servo_set_us(s->channel, us);
-    pthread_mutex_unlock(&bus_lock);
-    atomic_store(&s->pulse_us, us);
+    return us < c->min_us ? c->min_us : us > c->max_us ? c->max_us : us;
 }
 
 /* "1500" -> 1500 us, "90d" -> 90 degrees mapped onto 500..2500 us. */
@@ -70,7 +66,7 @@ static int parse(const char *buf, int *us)
     double v = strtod(buf, &end);
     if (end == buf)
         return -1;
-    *us = (*end == 'd' || *end == 'D') ? (int)(MIN_US + v / 180.0 * (MAX_US - MIN_US) + 0.5) : (int)(v + 0.5);
+    *us = (*end == 'd' || *end == 'D') ? (int)(500 + v / 180.0 * 2000 + 0.5) : (int)(v + 0.5);
     return 0;
 }
 
@@ -93,12 +89,11 @@ static int io_write(resmgr_context_t *ctp, io_write_t *msg, iofunc_ocb_t *ocb)
     if (parse(buf, &us) != 0)
         return EINVAL;
     struct servo_attr *s = (struct servo_attr *)ocb->attr;
-    set_pulse(s, us);
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    atomic_store(&last_cmd_ns, (long long)ts.tv_sec * 1000000000LL + ts.tv_nsec);
+    us = clamp_axis(s->cfg, us);
+    atomic_store(&s->target_us, us); /* the motion thread ramps toward it */
+    atomic_store(&last_cmd_ns, now_ns());
     if (verbose)
-        printf("%s <- %d us\n", s->name, us);
+        printf("%s <- %d us\n", s->cfg->name, us);
 
     _IO_SET_WRITE_NBYTES(ctp, nbytes);
     ocb->attr->flags |= IOFUNC_ATTR_MTIME | IOFUNC_ATTR_CTIME;
@@ -127,23 +122,33 @@ static int io_read(resmgr_context_t *ctp, io_read_t *msg, iofunc_ocb_t *ocb)
     return _RESMGR_NPARTS(1);
 }
 
-/* Return to neutral when commands stop arriving. */
-static void *watchdog(void *arg)
+/* 50 Hz motion thread: ramps every servo toward its target at the slew limit (the
+ * only place that touches the I2C bus after start-up), and the watchdog that sends the
+ * head home when commands stop arriving. */
+static void *motion(void *arg)
 {
     (void)arg;
     int parked = 0;
     for (;;) {
-        usleep(50000);
-        long long last = atomic_load(&last_cmd_ns);
+        usleep(FRAME_US);
+        for (int i = 0; i < AXIS_COUNT; i++) {
+            struct servo_attr *s = &servos[i];
+            const int cur = atomic_load(&s->pulse_us), tgt = atomic_load(&s->target_us);
+            if (cur == tgt)
+                continue;
+            const int step = tgt > cur ? (tgt - cur < slew_us ? tgt - cur : slew_us)
+                                       : (cur - tgt < slew_us ? tgt - cur : -slew_us);
+            servo_set_axis(s->axis, cur + step);
+            atomic_store(&s->pulse_us, cur + step);
+        }
+        const long long last = atomic_load(&last_cmd_ns);
         if (!last)
             continue;
-        struct timespec ts;
-        clock_gettime(CLOCK_MONOTONIC, &ts);
-        long long idle_ms = ((long long)ts.tv_sec * 1000000000LL + ts.tv_nsec - last) / 1000000;
+        const long long idle_ms = (now_ns() - last) / 1000000;
         if (idle_ms >= timeout_ms && !parked) {
-            set_pulse(&servos[0], NEUTRAL_US);
-            set_pulse(&servos[1], NEUTRAL_US);
-            printf("servod: no command for %lld ms, servos parked at neutral\n", idle_ms);
+            for (int i = 0; i < AXIS_COUNT; i++)
+                atomic_store(&servos[i].target_us, servos[i].cfg->home_us);
+            printf("servod: no command for %lld ms, head returning home\n", idle_ms);
             fflush(stdout);
             parked = 1;
         } else if (idle_ms < timeout_ms) {
@@ -153,25 +158,42 @@ static void *watchdog(void *arg)
     return NULL;
 }
 
+int64_t now_ns(void)
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (int64_t)ts.tv_sec * 1000000000LL + ts.tv_nsec;
+}
+
 int main(int argc, char **argv)
 {
     const char *i2c_dev = NULL;
-    int addr = 0x40, opt;
-    while ((opt = getopt(argc, argv, "i:a:t:v")) != -1) {
+    int addr = 0x49, opt;
+    while ((opt = getopt(argc, argv, "i:a:t:s:v")) != -1) {
         switch (opt) {
         case 'i': i2c_dev = optarg; break;
         case 'a': addr = (int)strtol(optarg, NULL, 0); break;
         case 't': timeout_ms = atoi(optarg); break;
+        case 's': slew_us = atoi(optarg) > 0 ? atoi(optarg) : 1; break;
         case 'v': verbose = 1; break;
         default:
-            fprintf(stderr, "usage: %s [-i /dev/i2cN] [-a addr: 0x40 PCA9685, 0x49 CRICKIT HAT] [-t timeout_ms] [-v]\n", argv[0]);
+            fprintf(stderr,
+                    "usage: %s [-i /dev/i2cN] [-a addr: 0x49 CRICKIT HAT, 0x40 PCA9685] [-t timeout_ms]\n"
+                    "          [-s slew_us_per_20ms_frame] [-v]\n",
+                    argv[0]);
             return 2;
         }
     }
     if (servo_open(i2c_dev, addr) != 0)
         return 1;
-    set_pulse(&servos[0], NEUTRAL_US);
-    set_pulse(&servos[1], NEUTRAL_US);
+    /* Start at home. Servos already holding the home pose do not move; ones that are not
+     * jump there once, as any hobby servo does on its first pulse. */
+    for (int i = 0; i < AXIS_COUNT; i++) {
+        servos[i].cfg = servo_axis(servos[i].axis);
+        atomic_store(&servos[i].target_us, servos[i].cfg->home_us);
+        atomic_store(&servos[i].pulse_us, servos[i].cfg->home_us);
+        servo_set_axis(servos[i].axis, servos[i].cfg->home_us);
+    }
 
     dispatch_t *dpp = dispatch_create();
     if (!dpp) {
@@ -184,9 +206,9 @@ int main(int argc, char **argv)
     io_funcs.write = io_write;
     io_funcs.read = io_read;
 
-    for (int i = 0; i < 2; i++) {
+    for (int i = 0; i < AXIS_COUNT; i++) {
         char path[64];
-        snprintf(path, sizeof path, "/dev/servo/%s", servos[i].name);
+        snprintf(path, sizeof path, "/dev/servo/%s", servos[i].cfg->name);
         iofunc_attr_init(&servos[i].attr, S_IFCHR | 0666, NULL, NULL);
         if (resmgr_attach(dpp, NULL, path, _FTYPE_ANY, 0, &connect_funcs, &io_funcs, &servos[i].attr) == -1) {
             perror(path);
@@ -194,8 +216,8 @@ int main(int argc, char **argv)
         }
     }
 
-    pthread_t wd;
-    pthread_create(&wd, NULL, watchdog, NULL);
+    pthread_t mt;
+    pthread_create(&mt, NULL, motion, NULL);
 
     /* A small thread pool: requests run at the sending client's priority. */
     thread_pool_attr_t pool = { 0 };
@@ -214,7 +236,8 @@ int main(int argc, char **argv)
         perror("thread_pool_create");
         return 1;
     }
-    printf("servod: /dev/servo/{pan,tilt} ready (%s, watchdog %d ms)\n", i2c_dev ? i2c_dev : "dry run", timeout_ms);
+    printf("servod: /dev/servo/{pan,tilt} ready (%s, watchdog %d ms, slew %d us/frame)\n",
+           i2c_dev ? i2c_dev : "dry run", timeout_ms, slew_us);
     fflush(stdout);
     thread_pool_start(tp); /* does not return */
     return 0;

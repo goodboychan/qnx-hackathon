@@ -26,10 +26,21 @@ int cam_run(frame_cb cb, void *arg, volatile int *stop); /* blocks until *stop *
 void cam_close(void);
 const char *cam_describe(void);
 
-/* PCA9685 servo driver over I2C (servo.c). dev == NULL -> dry run (no hardware). */
+/* Servo driver (servo.c): PCA9685 (0x40) or CRICKIT HAT seesaw (0x49) over I2C, or a
+ * servod directory (/dev/servo). dev == NULL -> dry run (no hardware). */
 int servo_open(const char *dev, int addr);
-int servo_set_us(int channel, int pulse_us);
+int servo_set_us(int channel, int pulse_us); /* raw output channel, no limits */
 void servo_close(void);
+
+/* The two tracking axes. Each maps to an output channel with a home pulse (head looking
+ * straight ahead) and limits that keep the joint away from its mechanical stops. */
+enum { AXIS_PAN, AXIS_TILT, AXIS_COUNT };
+struct axis_cfg {
+    const char *name;
+    int channel, home_us, min_us, max_us;
+};
+const struct axis_cfg *servo_axis(int axis); /* valid after servo_open() */
+int servo_set_axis(int axis, int pulse_us);  /* clamped to the axis limits */
 
 int64_t now_ns(void);
 

@@ -8,8 +8,12 @@
  * and the frame-interval jitter; -o writes one CSV row per frame.
  *
  *   tracker [-d /dev/video0] [-u 5] [-W 640] [-H 480] [-t seconds] [-P prio]
- *           [-i /dev/i2c1] [-a 0x40] [-k gain] [-T threshold] [-o frames.csv]
+ *           [-i /dev/i2c1 | -i /dev/servo] [-a 0x49] [-k gain] [-s max_step_us] [-x] [-y]
+ *           [-T threshold] [-o frames.csv]
  *   Without -i the servos are not driven (dry run); everything else still runs.
+ *   Each frame moves a servo by at most -s microseconds (default 20, about 3.6 degrees),
+ *   so a noisy detection cannot swing the head. -x / -y flip the pan / tilt direction
+ *   if the camera is mounted differently.
  *
  * Copyright 2026 Chanseok Kang
  * SPDX-License-Identifier: Apache-2.0
@@ -27,8 +31,6 @@
 #include "tracker.h"
 
 #define MAX_FRAMES 100000
-#define PAN_CH 0
-#define TILT_CH 1
 
 struct sample {
     int64_t cap, cb, det, servo; /* CLOCK_MONOTONIC ns */
@@ -41,6 +43,8 @@ static int nframes;
 static volatile int stop;
 static int prio = 0, threshold = 230;
 static double gain = 300.0; /* servo microseconds per unit of normalized error */
+static double max_step = 20; /* servo microseconds per frame */
+static int pan_sign = 1, tilt_sign = -1;
 static double pan_us = 1500, tilt_us = 1500;
 static int64_t t_start_ns, t_first_ns, t_last_ns;
 
@@ -110,11 +114,14 @@ static void on_frame(const struct frame *f, void *arg)
     s->det = now_ns();
 
     if (found) { /* proportional step toward the target (camera moves with the head) */
-        pan_us = clamp(pan_us - gain * cx, 600, 2400);
-        tilt_us = clamp(tilt_us + gain * cy, 600, 2400);
+        /* target right of centre (cx > 0) -> turn right (pan pulse up);
+         * target below centre (cy > 0) -> look down (tilt pulse down on Nova) */
+        const struct axis_cfg *p = servo_axis(AXIS_PAN), *t = servo_axis(AXIS_TILT);
+        pan_us = clamp(pan_us + clamp(pan_sign * gain * cx, -max_step, max_step), p->min_us, p->max_us);
+        tilt_us = clamp(tilt_us + clamp(tilt_sign * gain * cy, -max_step, max_step), t->min_us, t->max_us);
     }
-    servo_set_us(PAN_CH, (int)pan_us);
-    servo_set_us(TILT_CH, (int)tilt_us);
+    servo_set_axis(AXIS_PAN, (int)pan_us);
+    servo_set_axis(AXIS_TILT, (int)tilt_us);
     s->servo = now_ns();
     s->cx = found ? cx : 0.0f / 0.0f;
     s->cy = found ? cy : 0.0f / 0.0f;
@@ -146,9 +153,9 @@ static void report(const char *name, int64_t *v, int n)
 int main(int argc, char **argv)
 {
     const char *cam_dev = NULL, *i2c_dev = NULL, *csv = NULL;
-    int unit = 5, width = 640, height = 480, addr = 0x40, opt;
+    int unit = 5, width = 640, height = 480, addr = 0x49, opt;
     double seconds = 30;
-    while ((opt = getopt(argc, argv, "d:u:W:H:t:P:i:a:k:T:o:h")) != -1) {
+    while ((opt = getopt(argc, argv, "d:u:W:H:t:P:i:a:k:s:xyT:o:h")) != -1) {
         switch (opt) {
         case 'd': cam_dev = optarg; break;
         case 'u': unit = atoi(optarg); break;
@@ -159,12 +166,16 @@ int main(int argc, char **argv)
         case 'i': i2c_dev = optarg; break;
         case 'a': addr = (int)strtol(optarg, NULL, 0); break;
         case 'k': gain = atof(optarg); break;
+        case 's': max_step = atof(optarg); break;
+        case 'x': pan_sign = -pan_sign; break;
+        case 'y': tilt_sign = -tilt_sign; break;
         case 'T': threshold = atoi(optarg); break;
         case 'o': csv = optarg; break;
         default:
             fprintf(stderr,
                     "usage: %s [-d /dev/videoN (Linux)] [-u camera_unit (QNX, 5=USB)] [-W w] [-H h] [-t s] [-P prio]\n"
-                    "          [-i i2c_dev] [-a addr: 0x40 PCA9685, 0x49 CRICKIT HAT] [-k gain] [-T luma_threshold] [-o frames.csv]\n",
+                    "          [-i i2c_dev | /dev/servo] [-a addr: 0x49 CRICKIT HAT, 0x40 PCA9685] [-k gain]\n"
+                    "          [-s max_step_us] [-x flip pan] [-y flip tilt] [-T luma_threshold] [-o frames.csv]\n",
                     argv[0]);
             return 2;
         }
@@ -175,8 +186,10 @@ int main(int argc, char **argv)
         return 1;
     if (servo_open(i2c_dev, addr) != 0)
         return 1;
-    servo_set_us(PAN_CH, 1500);
-    servo_set_us(TILT_CH, 1500);
+    pan_us = servo_axis(AXIS_PAN)->home_us; /* start looking straight ahead */
+    tilt_us = servo_axis(AXIS_TILT)->home_us;
+    servo_set_axis(AXIS_PAN, (int)pan_us);
+    servo_set_axis(AXIS_TILT, (int)tilt_us);
     printf("# %s, servos: %s, prio %d, %.0f s\n", cam_describe(), i2c_dev ? i2c_dev : "dry run", prio, seconds);
 
     signal(SIGINT, on_signal);
