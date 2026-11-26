@@ -47,9 +47,9 @@ static double gain = 300.0; /* servo microseconds per unit of normalized error *
 static double max_step = 20; /* servo microseconds per frame */
 static int pan_sign = 1, tilt_sign = -1;
 static double pan_us = 1500, tilt_us = 1500, base_us = 1500;
-static double base_gain = 0.05; /* neck yaw: fraction of the face's offset taken per frame (0 = off) */
-#define BASE_DEADBAND_US 40     /* face this close to centre: neck stays still */
-#define BASE_MAX_STEP_US 6      /* per frame, about 180 us/s: the neck turns slowly */
+static double base_gain = 0.08; /* neck yaw: fraction of the face's offset taken per frame (0 = off) */
+#define BASE_DEADBAND_US 30     /* face this close to centre: neck stays still */
+#define BASE_MAX_STEP_US 8      /* per frame, about 240 us/s */
 static int64_t t_start_ns, t_first_ns, t_last_ns;
 
 int64_t now_ns(void)
