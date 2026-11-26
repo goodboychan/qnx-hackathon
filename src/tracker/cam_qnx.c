@@ -41,11 +41,23 @@ int cam_open(const char *dev, int unit, int width, int height)
             chosen = CAMERA_FRAMETYPE_YCBYCR;
     }
     if (chosen == CAMERA_FRAMETYPE_UNSPECIFIED) {
-        fprintf(stderr, "camera offers neither NV12 nor YCbYCr; offered frame types:");
+        /* Some UVC cameras list MJPEG first and the camera service then reports only a
+         * frame type it does not know, although the camera also offers YUY2. Ask for the
+         * uncompressed formats anyway before giving up. */
+        fprintf(stderr, "camera reports frame types:");
         for (i = 0; i < ntypes; i++)
             fprintf(stderr, " %d", (int)types[i]);
-        fprintf(stderr, " (see camera_frametype_t in camera/camera_defs.h)\n");
-        return -1;
+        fprintf(stderr, "; trying YCbYCr, then NV12\n");
+        const camera_frametype_t tries[2] = { CAMERA_FRAMETYPE_YCBYCR, CAMERA_FRAMETYPE_NV12 };
+        for (i = 0; i < 2 && chosen == CAMERA_FRAMETYPE_UNSPECIFIED; i++) {
+            err = camera_set_vf_property(handle, CAMERA_IMGPROP_FORMAT, tries[i]);
+            if (err == EOK)
+                chosen = tries[i];
+            else
+                fprintf(stderr, "  frame type %d: %s\n", (int)tries[i], strerror(err));
+        }
+        if (chosen == CAMERA_FRAMETYPE_UNSPECIFIED)
+            return -1;
     }
     camera_set_vf_property(handle, CAMERA_IMGPROP_FORMAT, chosen);
     camera_set_vf_property(handle, CAMERA_IMGPROP_CREATEWINDOW, 0);
