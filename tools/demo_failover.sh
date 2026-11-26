@@ -22,8 +22,8 @@ KILL_AFTER=${2:-15}
 WD_MS=${3:-300}
 
 ADDR=${ADDR:-0x49}   # 0x49 = CRICKIT HAT, 0x40 = PCA9685
-# tracker options: red target, gentle gain, at most 10 us per frame per servo
-TRACKER_OPTS=${TRACKER_OPTS:--k 150 -s 10 -r 120}
+# tracker options: red target, gentle gain, at most 8 us per frame per servo
+TRACKER_OPTS=${TRACKER_OPTS:--k 80 -s 8 -r 120}
 if [ "$I2C" = "-" ]; then SERVOD_ARGS=""; else SERVOD_ARGS="-i $I2C -a $ADDR"; fi
 ts() { date +%H:%M:%S; }
 

@@ -5,9 +5,9 @@
 #
 # Starts servod (which limits every pulse and ramps every move), then moves pan and tilt
 # one at a time a little either side of home and back. Watch that the right joint moves in
-# the right direction and nothing binds. Nova on the CRICKIT: pan = port 1 (home 1500 us),
-# tilt = port 4 (home 1650 us), base = neck yaw on port 2 (home 1320 us); the neck lift
-# (port 3) must already be held, e.g. with
+# the right direction and nothing binds. Nova on the CRICKIT: pan = neck yaw on port 2
+# (home 1320 us), tilt = face nod joint on port 4 (home 1650 us); the face yaw (port 1)
+# is held at 1500 us; the neck lift (port 3) must already be held, e.g. with
 # `crickit -i /dev/i2c1 set 3 800` while the head is supported.
 # Use 0x40 for a PCA9685 board instead of the CRICKIT HAT.
 #
@@ -20,8 +20,7 @@ ADDR=${2:-0x49}
 $BIN/servod -i "$I2C" -a "$ADDR" -t 60000 -s 5 -v &
 SERVOD=$!
 sleep 2
-for step in "pan 1350" "pan 1650" "pan 1500" "tilt 1550" "tilt 1750" "tilt 1650" \
-            "base 1170" "base 1470" "base 1320"; do
+for step in "pan 1170" "pan 1470" "pan 1320" "tilt 1550" "tilt 1750" "tilt 1650"; do
     set -- $step
     echo "$1 -> $2 us"
     echo "$2" > /dev/servo/$1

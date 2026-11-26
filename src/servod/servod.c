@@ -1,7 +1,7 @@
 /*
  * servod: QNX resource manager that owns the pan/tilt servos.
  *
- * It registers /dev/servo/pan, /dev/servo/tilt and /dev/servo/base (neck yaw). Writing a pulse width in
+ * It registers /dev/servo/pan, /dev/servo/tilt and /dev/servo/face. Writing a pulse width in
  * microseconds ("1500") or an angle ("90d") moves the servo; reading returns the
  * current pulse width. Clients such as tracker use plain open()/write(); on QNX each
  * write() is a message to this process, delivered at the client's priority
@@ -52,7 +52,7 @@ struct servo_attr {
 static struct servo_attr servos[AXIS_COUNT] = {
     { .axis = AXIS_PAN },
     { .axis = AXIS_TILT },
-    { .axis = AXIS_BASE },
+    { .axis = AXIS_FACE },
 };
 static atomic_llong last_cmd_ns; /* 0 = no command yet */
 static int timeout_ms = 500, slew_us = 10, verbose;
@@ -267,7 +267,7 @@ int main(int argc, char **argv)
         perror("thread_pool_create");
         return 1;
     }
-    printf("servod: /dev/servo/{pan,tilt,base} ready (%s, watchdog %d ms, max %d us/frame, accel %.1f)\n",
+    printf("servod: /dev/servo/{pan,tilt,face} ready (%s, watchdog %d ms, max %d us/frame, accel %.1f)\n",
            i2c_dev ? i2c_dev : "dry run", timeout_ms, slew_us, accel_us);
     fflush(stdout);
     thread_pool_start(tp); /* does not return */

@@ -35,14 +35,15 @@ int servo_open(const char *dev, int addr);
 int servo_set_us(int channel, int pulse_us); /* raw output channel, no limits */
 void servo_close(void);
 
-/* The tracking axes. Each maps to an output channel with a home pulse (head looking
- * straight ahead) and limits that keep the joint away from its mechanical stops.
- * AXIS_BASE turns the whole neck: the face (AXIS_PAN) follows the target quickly, and
- * the neck follows slowly so the face can return to centre. */
-enum { AXIS_PAN, AXIS_TILT, AXIS_BASE, AXIS_COUNT };
+/* The head's axes. Each maps to an output channel with a home pulse (looking straight
+ * ahead), limits that keep the joint away from its mechanical stops, and a direction:
+ * dir = +1 if a larger pulse turns the camera to the robot's right (pan) or up (tilt),
+ * -1 if it turns it the other way. AXIS_FACE is a joint the tracker does not use (on
+ * Nova the face yaw, which turns the face shell but not the camera); it is held at home. */
+enum { AXIS_PAN, AXIS_TILT, AXIS_FACE, AXIS_COUNT };
 struct axis_cfg {
     const char *name;
-    int channel, home_us, min_us, max_us;
+    int channel, home_us, min_us, max_us, dir;
 };
 const struct axis_cfg *servo_axis(int axis); /* valid after servo_open() */
 int servo_set_axis(int axis, int pulse_us);  /* clamped to the axis limits */

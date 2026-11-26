@@ -49,19 +49,21 @@ static const uint8_t crickit_servo_pin[4] = { 3, 2, 1, 0 };
 
 static int fd = -1, slave = 0x40, dry = 1, crickit = 0;
 
-/* Nova on the CRICKIT HAT, measured 2026-11-27: port 1 face yaw (pulse up = head turns to
- * its right), port 4 face nod joint (pulse up = face looks up), port 2 neck yaw at the
- * base (pulse DOWN = robot turns to its right). Port 3 holds the neck at 800 us. The face
+/* Nova on the CRICKIT HAT, measured 2026-11-27 with a still target: neck yaw at the base
+ * (port 2): +100 us turns the robot to its left and moves the target 0.18 of the image
+ * width; face nod joint (port 4): +100 us looks up, 0.20 of the image height; face yaw
+ * (port 1): +100 us moves the target only 0.02, because the camera does not turn with
+ * the face shell, so it is held at home. Port 3 holds the neck up at 800 us. The face
  * pitch push rod servo binds and is unplugged. */
 static const struct axis_cfg crickit_axes[AXIS_COUNT] = {
-    { "pan", 0, 1500, 1200, 1800 },
-    { "tilt", 3, 1650, 1450, 1850 },
-    { "base", 1, 1320, 1070, 1570 },
+    { "pan", 1, 1320, 1070, 1570, -1 },
+    { "tilt", 3, 1650, 1450, 1850, +1 },
+    { "face", 0, 1500, 1200, 1800, +1 },
 };
 static const struct axis_cfg pca_axes[AXIS_COUNT] = {
-    { "pan", 0, 1500, 600, 2400 },
-    { "tilt", 1, 1500, 600, 2400 },
-    { "base", 2, 1500, 600, 2400 },
+    { "pan", 0, 1500, 600, 2400, +1 },
+    { "tilt", 1, 1500, 600, 2400, +1 },
+    { "face", 2, 1500, 600, 2400, +1 },
 };
 static const struct axis_cfg *axes = pca_axes;
 static int servod_fd[AXIS_COUNT] = { -1, -1, -1 }; /* /dev/servo/<axis> when going through servod */

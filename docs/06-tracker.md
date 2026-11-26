@@ -32,15 +32,16 @@ sudo ./build/linux/tracker -d /dev/video0 -W 640 -H 480 -t 60 -P 70 -i /dev/i2c-
 Wiring and bring-up:
 
 - Only SDA (pin 3), SCL (pin 5) and GND (pin 6) run between the Pi and the CRICKIT, on jumper wires. The CRICKIT is powered from its own 5 V DC jack and the Pi from USB-C, so servo current never shares the Pi's supply and the CRICKIT does not back-power the Pi through the 5 V header pins. It also leaves room for the Pi's active cooler.
-- Nova has five servos and the CRICKIT has four ports. The neck yaw servo at the base stays unplugged (vertical axis, no gravity load). The other four, measured on the robot one port at a time (2026-11-27):
+- Nova has five servos and the CRICKIT has four ports. Measured on the robot one port at a time (2026-11-27), then checked with a still target in view: each joint was moved 100 µs while tracker logged where the target appeared in the image.
 
-| Port | Joint | Home | Direction | Use |
-| --- | --- | --- | --- | --- |
-| 1 | face yaw | 1500 µs (straight ahead) | pulse up = head turns to its right | pan, limits 1200 to 1800 |
-| 2 | face pitch push rod | about 1300 to 1400 | pulse down = looks up | off: binds, hums and heats in its whole range |
-| 3 | neck lift | 800 µs (neck upright) | pulse up = leans forward | held, set once with `crickit` |
-| 4 | face nod joint | 1650 µs (face level) | pulse up = looks up | tilt, limits 1450 to 1850 |
+| Port | Joint | Home | Direction | Image shift per +100 µs | Use |
+| --- | --- | --- | --- | --- | --- |
+| 1 | face yaw | 1500 µs | pulse up = face turns to the robot's right | 0.02 of the width | held at home: it turns the face shell, not the camera |
+| 2 | neck yaw (base) | 1320 µs | pulse up = robot turns to its left | 0.18 of the width | **pan**, limits 1070 to 1570 |
+| 3 | neck lift | 800 µs (neck upright) | pulse up = leans forward | | held, set once with `crickit` |
+| 4 | face nod joint | 1650 µs (face level) | pulse up = looks up | 0.20 of the height | **tilt**, limits 1450 to 1850 |
 
+  The face pitch push rod servo binds, hums and heats in its whole range, so it is unplugged; its port now drives the neck yaw. A first version panned with the face yaw (port 1) and the neck following it; the head swung between its limits, because the face yaw barely moves the camera.
 - `crickit -i /dev/i2c1 info` reads the seesaw hardware ID and firmware date (this board: hw_id 0x55, product 3957, firmware 2018-10-04). `crickit ... set PORT US` and `crickit ... ramp PORT FROM TO MS` move one port without resetting the others; `crickit ... led R G B` checks that writes reach the board.
 - A hobby servo has no position feedback, so its first pulse always jumps to the commanded position. Find a joint's hold pose with the head supported by hand: start at the pose it is in, then ramp a little at a time. The neck needs the most care, since 1500 µs throws the head far forward.
 - The seesaw keeps generating the last pulse on every port until it is told otherwise or powered off. `servo_open()` therefore never resets it (a reset drops the neck), and the neck stays up even if every process on the Pi dies.
