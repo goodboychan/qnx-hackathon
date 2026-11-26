@@ -29,6 +29,12 @@ sudo ./build/linux/tracker -d /dev/video0 -W 640 -H 480 -t 60 -P 70 -i /dev/i2c-
 
 `-a 0x49` selects the CRICKIT HAT: its seesaw firmware gets a 50 Hz PWM frequency on the servo pins and a 16-bit duty cycle per pulse (servo ports 1 to 4 are seesaw pins 17, 16, 15, 14; pan is port 1, tilt port 2). `-a 0x40` drives a PCA9685 instead. Bring-up on QNX: `sudo /bin/sh tools/servo_check.sh /dev/i2c1 0x49` moves pan, then tilt, through 90°, 60°, 120° and back.
 
+Wiring and bring-up:
+
+- Only SDA (pin 3), SCL (pin 5) and GND (pin 6) run between the Pi and the CRICKIT, on jumper wires. The CRICKIT is powered from its own 5 V DC jack and the Pi from USB-C, so servo current never shares the Pi's supply and the CRICKIT does not back-power the Pi through the 5 V header pins. It also leaves room for the Pi's active cooler.
+- Nova has five servos and the CRICKIT has four ports: port 1 face yaw (pan), port 2 face pitch (tilt), port 3 neck lift and port 4 the small nodding joint (both held at a fixed pose), and the neck yaw servo at the base stays unplugged (vertical axis, no gravity load).
+- `crickit -i /dev/i2c1 info` reads the seesaw hardware ID and firmware date; `crickit -i /dev/i2c1 set PORT US` moves one port without resetting the others, which is how the hold pose for ports 3 and 4 is found.
+
 Without `-i` the servos are not driven (dry run), so the camera path can be timed before the head is wired. `-T` sets the luma threshold (default 230), `-k` the proportional gain in servo microseconds per unit of normalized error (default 300).
 
 ## Output

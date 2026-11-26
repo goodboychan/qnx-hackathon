@@ -5,7 +5,7 @@
 #   make build/udpblast  # host-side UDP traffic generator (any Linux machine)
 
 CFLAGS ?= -O2 -Wall -Wextra
-PROGS := rt_loop memload membench cpufreq kernload
+PROGS := rt_loop memload membench cpufreq kernload crickit
 
 .PHONY: all linux qnx clean
 
