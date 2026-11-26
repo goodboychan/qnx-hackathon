@@ -8,12 +8,13 @@
  * and the frame-interval jitter; -o writes one CSV row per frame.
  *
  *   tracker [-d /dev/video0] [-u 5] [-W 640] [-H 480] [-t seconds] [-P prio]
- *           [-i /dev/i2c1 | -i /dev/servo] [-a 0x49] [-k gain] [-s max_step_us] [-x] [-y]
+ *           [-i /dev/i2c1 | -i /dev/servo] [-a 0x49] [-k gain] [-s max_step_us] [-b neck_gain] [-x] [-y]
  *           [-T threshold | -r red_min] [-o frames.csv]
  *   Without -i the servos are not driven (dry run); everything else still runs.
  *   Each frame moves a servo by at most -s microseconds (default 20, about 3.6 degrees),
  *   so a noisy detection cannot swing the head. -x / -y flip the pan / tilt direction
- *   if the camera is mounted differently.
+ *   if the camera is mounted differently. -b sets how fast the neck (base yaw) follows
+ *   the face; -b 0 keeps the neck still.
  *
  * Copyright 2026 Chanseok Kang
  * SPDX-License-Identifier: Apache-2.0
@@ -35,7 +36,7 @@
 struct sample {
     int64_t cap, cb, det, servo; /* CLOCK_MONOTONIC ns */
     float cx, cy;                /* target in [-0.5, 0.5], NaN if none */
-    int pan_us, tilt_us;
+    int pan_us, tilt_us, base_us;
 };
 
 static struct sample *log_;
@@ -45,7 +46,10 @@ static int prio = 0, threshold = 230, red_min = 0; /* red_min > 0: track a red t
 static double gain = 300.0; /* servo microseconds per unit of normalized error */
 static double max_step = 20; /* servo microseconds per frame */
 static int pan_sign = 1, tilt_sign = -1;
-static double pan_us = 1500, tilt_us = 1500;
+static double pan_us = 1500, tilt_us = 1500, base_us = 1500;
+static double base_gain = 0.05; /* neck yaw: fraction of the face's offset taken per frame (0 = off) */
+#define BASE_DEADBAND_US 40     /* face this close to centre: neck stays still */
+#define BASE_MAX_STEP_US 6      /* per frame, about 180 us/s: the neck turns slowly */
 static int64_t t_start_ns, t_first_ns, t_last_ns;
 
 int64_t now_ns(void)
@@ -132,13 +136,24 @@ static void on_frame(const struct frame *f, void *arg)
         pan_us = clamp(pan_us + clamp(pan_sign * gain * cx, -max_step, max_step), p->min_us, p->max_us);
         tilt_us = clamp(tilt_us + clamp(tilt_sign * gain * cy, -max_step, max_step), t->min_us, t->max_us);
     }
+    /* The neck follows the face: while the face is turned away from centre, turn the neck
+     * the same way (robot's right = face pulse up, neck pulse down), and the visual loop
+     * brings the face back toward centre as the neck catches up. */
+    const struct axis_cfg *pc = servo_axis(AXIS_PAN), *bc = servo_axis(AXIS_BASE);
+    const double off = pan_us - pc->home_us;
+    if (base_gain > 0 && (off > BASE_DEADBAND_US || off < -BASE_DEADBAND_US))
+        base_us = clamp(base_us - clamp(base_gain * off, -BASE_MAX_STEP_US, BASE_MAX_STEP_US), bc->min_us,
+                        bc->max_us);
     servo_set_axis(AXIS_PAN, (int)pan_us);
     servo_set_axis(AXIS_TILT, (int)tilt_us);
+    if (base_gain > 0)
+        servo_set_axis(AXIS_BASE, (int)base_us);
     s->servo = now_ns();
     s->cx = found ? cx : 0.0f / 0.0f;
     s->cy = found ? cy : 0.0f / 0.0f;
     s->pan_us = (int)pan_us;
     s->tilt_us = (int)tilt_us;
+    s->base_us = (int)base_us;
     nframes++;
 }
 
@@ -167,7 +182,7 @@ int main(int argc, char **argv)
     const char *cam_dev = NULL, *i2c_dev = NULL, *csv = NULL;
     int unit = 5, width = 640, height = 480, addr = 0x49, opt;
     double seconds = 30;
-    while ((opt = getopt(argc, argv, "d:u:W:H:t:P:i:a:k:s:xyT:r:o:h")) != -1) {
+    while ((opt = getopt(argc, argv, "d:u:W:H:t:P:i:a:k:s:b:xyT:r:o:h")) != -1) {
         switch (opt) {
         case 'd': cam_dev = optarg; break;
         case 'u': unit = atoi(optarg); break;
@@ -179,6 +194,7 @@ int main(int argc, char **argv)
         case 'a': addr = (int)strtol(optarg, NULL, 0); break;
         case 'k': gain = atof(optarg); break;
         case 's': max_step = atof(optarg); break;
+        case 'b': base_gain = atof(optarg); break;
         case 'x': pan_sign = -pan_sign; break;
         case 'y': tilt_sign = -tilt_sign; break;
         case 'T': threshold = atoi(optarg); break;
@@ -188,7 +204,8 @@ int main(int argc, char **argv)
             fprintf(stderr,
                     "usage: %s [-d /dev/videoN (Linux)] [-u camera_unit (QNX, 5=USB)] [-W w] [-H h] [-t s] [-P prio]\n"
                     "          [-i i2c_dev | /dev/servo] [-a addr: 0x49 CRICKIT HAT, 0x40 PCA9685] [-k gain]\n"
-                    "          [-s max_step_us] [-x flip pan] [-y flip tilt] [-T luma_threshold | -r red_min] [-o frames.csv]\n",
+                    "          [-s max_step_us] [-b neck_gain, 0 = neck off] [-x flip pan] [-y flip tilt]\n"
+                    "          [-T luma_threshold | -r red_min] [-o frames.csv]\n",
                     argv[0]);
             return 2;
         }
@@ -201,8 +218,11 @@ int main(int argc, char **argv)
         return 1;
     pan_us = servo_axis(AXIS_PAN)->home_us; /* start looking straight ahead */
     tilt_us = servo_axis(AXIS_TILT)->home_us;
+    base_us = servo_axis(AXIS_BASE)->home_us;
     servo_set_axis(AXIS_PAN, (int)pan_us);
     servo_set_axis(AXIS_TILT, (int)tilt_us);
+    if (base_gain > 0)
+        servo_set_axis(AXIS_BASE, (int)base_us);
     printf("# %s, servos: %s, prio %d, %.0f s, target: ", cam_describe(), i2c_dev ? i2c_dev : "dry run", prio,
            seconds);
     if (red_min > 0)
@@ -244,11 +264,11 @@ int main(int argc, char **argv)
     if (csv) {
         FILE *fp = fopen(csv, "w");
         if (fp) {
-            fprintf(fp, "frame,capture_ns,callback_ns,detected_ns,servo_ns,cx,cy,pan_us,tilt_us\n");
+            fprintf(fp, "frame,capture_ns,callback_ns,detected_ns,servo_ns,cx,cy,pan_us,tilt_us,base_us\n");
             for (int i = 0; i < n; i++)
-                fprintf(fp, "%d,%lld,%lld,%lld,%lld,%.4f,%.4f,%d,%d\n", i, (long long)log_[i].cap,
+                fprintf(fp, "%d,%lld,%lld,%lld,%lld,%.4f,%.4f,%d,%d,%d\n", i, (long long)log_[i].cap,
                         (long long)log_[i].cb, (long long)log_[i].det, (long long)log_[i].servo, log_[i].cx,
-                        log_[i].cy, log_[i].pan_us, log_[i].tilt_us);
+                        log_[i].cy, log_[i].pan_us, log_[i].tilt_us, log_[i].base_us);
             fclose(fp);
         }
     }

@@ -96,11 +96,13 @@ static int seesaw_read(uint8_t base, uint8_t reg, uint8_t *buf, int len)
     return i2c_recv(buf, len);
 }
 
-static int set_pulse(int port, int us)
+/* set_freq: also (re)program the 50 Hz period. Only needed once per port: rewriting it
+ * restarts the timer, which mangles the pulse in flight and makes a ramping servo shudder. */
+static int set_pulse(int port, int us, int set_freq)
 {
     const uint8_t pin = servo_pin[port - 1];
     const uint8_t freq[5] = { TIMER_BASE, TIMER_FREQ, pin, 0, 50 };
-    int rc = i2c_send(freq, 5);
+    int rc = set_freq ? i2c_send(freq, 5) : 0;
     if (rc)
         return rc;
     const unsigned duty = us > 0 ? (unsigned)((long)us * 65535 / 20000) : 0;
@@ -175,7 +177,7 @@ int main(int argc, char **argv)
         const int us = cmd[0] == 's' ? atoi(argv[optind + 2]) : 0;
         if (port < 1 || port > 4 || (cmd[0] == 's' && (us < 500 || us > 2500)))
             return usage(argv[0]);
-        rc = set_pulse(port, us);
+        rc = set_pulse(port, us, 1);
         if (rc) {
             fprintf(stderr, "port %d: %s\n", port, strerror(rc));
             return 1;
@@ -192,7 +194,7 @@ int main(int argc, char **argv)
         for (int i = 1; i <= steps; i++) {
             /* smoothstep easing: slow start and stop, so motions look natural */
             const double t = (double)i / steps, e = t * t * (3 - 2 * t);
-            rc = set_pulse(port, from + (int)((to - from) * e + (to > from ? 0.5 : -0.5)));
+            rc = set_pulse(port, from + (int)((to - from) * e + (to > from ? 0.5 : -0.5)), i == 1);
             if (rc) {
                 fprintf(stderr, "port %d: %s\n", port, strerror(rc));
                 return 1;

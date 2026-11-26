@@ -50,18 +50,21 @@ static const uint8_t crickit_servo_pin[4] = { 3, 2, 1, 0 };
 static int fd = -1, slave = 0x40, dry = 1, crickit = 0;
 
 /* Nova on the CRICKIT HAT, measured 2026-11-27: port 1 face yaw (pulse up = head turns to
- * its right), port 4 face nod joint (pulse up = face looks up). Port 2 (face pitch push
- * rod) binds and is left off; port 3 holds the neck at 800 us. */
+ * its right), port 4 face nod joint (pulse up = face looks up), port 2 neck yaw at the
+ * base (pulse DOWN = robot turns to its right). Port 3 holds the neck at 800 us. The face
+ * pitch push rod servo binds and is unplugged. */
 static const struct axis_cfg crickit_axes[AXIS_COUNT] = {
     { "pan", 0, 1500, 1200, 1800 },
     { "tilt", 3, 1650, 1450, 1850 },
+    { "base", 1, 1320, 1070, 1570 },
 };
 static const struct axis_cfg pca_axes[AXIS_COUNT] = {
     { "pan", 0, 1500, 600, 2400 },
     { "tilt", 1, 1500, 600, 2400 },
+    { "base", 2, 1500, 600, 2400 },
 };
 static const struct axis_cfg *axes = pca_axes;
-static int servod_fd[2] = { -1, -1 }; /* /dev/servo/{pan,tilt} when going through servod */
+static int servod_fd[AXIS_COUNT] = { -1, -1, -1 }; /* /dev/servo/<axis> when going through servod */
 
 static int i2c_write(const uint8_t *buf, int len)
 {
@@ -100,10 +103,9 @@ int servo_open(const char *dev, int addr)
     if (dry)
         return 0;
     if (strncmp(dev, "/dev/servo", 10) == 0) {
-        const char *names[2] = { "pan", "tilt" };
-        for (int i = 0; i < 2; i++) {
+        for (int i = 0; i < AXIS_COUNT; i++) {
             char path[128];
-            snprintf(path, sizeof path, "%s/%s", dev, names[i]);
+            snprintf(path, sizeof path, "%s/%s", dev, axes[i].name);
             servod_fd[i] = open(path, O_WRONLY);
             if (servod_fd[i] < 0) {
                 perror(path);
@@ -150,7 +152,7 @@ int servo_open(const char *dev, int addr)
 
 int servo_set_us(int channel, int pulse_us)
 {
-    if (servod_fd[0] >= 0) /* through servod only the two axes are reachable */
+    if (servod_fd[0] >= 0) /* through servod only the axes are reachable */
         return channel >= 0 && channel < AXIS_COUNT ? servo_set_axis(channel, pulse_us) : EINVAL;
     if (crickit) {
         if (channel < 0 || channel > 3)
@@ -189,10 +191,11 @@ int servo_set_axis(int axis, int pulse_us)
 
 void servo_close(void)
 {
-    for (int i = 0; i < 2; i++)
+    for (int i = 0; i < AXIS_COUNT; i++) {
         if (servod_fd[i] >= 0)
             close(servod_fd[i]);
-    servod_fd[0] = servod_fd[1] = -1;
+        servod_fd[i] = -1;
+    }
     if (fd >= 0)
         close(fd);
     fd = -1;
