@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | Camera | QNX Sensor Framework camera API (`camera_open`, `camera_start_viewfinder`), `src/tracker/cam_qnx.c`; USB webcam = camera unit 5 on the Pi 5 QSTI | V4L2 mmap capture of YUYV, `src/tracker/cam_v4l2.c` |
 | Frame timestamp | `camera_buffer_t.frametimestamp` (µs, `CLOCK_MONOTONIC`) | `v4l2_buffer.timestamp` (`CLOCK_MONOTONIC`) |
-| Servos (PCA9685, 50 Hz) | BSP I2C resource manager, `devctl(fd, DCMD_I2C_SEND, ...)` | i2c-dev, `ioctl(I2C_SLAVE)` + `write()` |
+| Servos, 50 Hz: Adafruit CRICKIT HAT (seesaw, I2C 0x49) or PCA9685 (0x40) | BSP I2C resource manager, `devctl(fd, DCMD_I2C_SEND, ...)` | i2c-dev, `ioctl(I2C_SLAVE)` + `write()` |
 
 Detection is deliberately simple and constant-time (centroid of luma ≥ threshold on a 4×4 sampling grid), so stage timings reflect the OS and the camera path rather than the detector. A TFLite model (path A in [docs/03](03-hardware-inference.md)) can replace `detect()` later.
 
@@ -22,10 +22,12 @@ make qnx                  # build/qnx/tracker (needs the SDP packages com.qnx.qn
 
 ```bash
 # QNX (USB webcam, servos on a PCA9685 at 0x40)
-sudo tracker -u 5 -W 640 -H 480 -t 60 -P 70 -i /dev/i2c1 -o frames.csv
+sudo tracker -u 5 -W 640 -H 480 -t 60 -P 70 -i /dev/i2c1 -a 0x49 -o frames.csv   # CRICKIT HAT
 # Linux
-sudo ./build/linux/tracker -d /dev/video0 -W 640 -H 480 -t 60 -P 70 -i /dev/i2c-1 -o frames.csv
+sudo ./build/linux/tracker -d /dev/video0 -W 640 -H 480 -t 60 -P 70 -i /dev/i2c-1 -a 0x49 -o frames.csv
 ```
+
+`-a 0x49` selects the CRICKIT HAT: its seesaw firmware gets a 50 Hz PWM frequency on the servo pins and a 16-bit duty cycle per pulse (servo ports 1 to 4 are seesaw pins 17, 16, 15, 14; pan is port 1, tilt port 2). `-a 0x40` drives a PCA9685 instead. Bring-up on QNX: `sudo /bin/sh tools/servo_check.sh /dev/i2c1 0x49` moves pan, then tilt, through 90°, 60°, 120° and back.
 
 Without `-i` the servos are not driven (dry run), so the camera path can be timed before the head is wired. `-T` sets the luma threshold (default 230), `-k` the proportional gain in servo microseconds per unit of normalized error (default 300).
 

@@ -44,7 +44,7 @@ Both paths feed the same control process, so the only thing that changes between
 - Tracking uses only two servos (pan and tilt); the other axes stay fixed.
 - Direct PWM from Pi 5 GPIO is on hold: hardware PWM support is unverified, and software PWM would mix with the jitter being measured.
 
-**Adafruit CRICKIT HAT alternative:** Its seesaw firmware drives four servo channels from hardware timers. Adafruit's library is Linux Python, so on QNX the seesaw I2C commands must be written in C. Servo power comes from the CRICKIT 5V DC jack ([Adafruit guide](https://learn.adafruit.com/adafruit-crickit-hat-for-raspberry-pi-linux-computers)).
+**Adafruit CRICKIT HAT (chosen):** It replaces Nova's Mini Mega and Nova's servo/power board. Its seesaw firmware drives four servo channels from hardware timers. Adafruit's library is Linux Python; `src/tracker/servo.c` implements the seesaw servo commands in C for both OSes (`-a 0x49`). Servo power comes from the CRICKIT 5V DC jack ([Adafruit guide](https://learn.adafruit.com/adafruit-crickit-hat-for-raspberry-pi-linux-computers)).
 
 ## Camera options
 

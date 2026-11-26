@@ -164,7 +164,7 @@ int main(int argc, char **argv)
         case 't': timeout_ms = atoi(optarg); break;
         case 'v': verbose = 1; break;
         default:
-            fprintf(stderr, "usage: %s [-i /dev/i2cN] [-a pca9685_addr] [-t timeout_ms] [-v]\n", argv[0]);
+            fprintf(stderr, "usage: %s [-i /dev/i2cN] [-a addr: 0x40 PCA9685, 0x49 CRICKIT HAT] [-t timeout_ms] [-v]\n", argv[0]);
             return 2;
         }
     }

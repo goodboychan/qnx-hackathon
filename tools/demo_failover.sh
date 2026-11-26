@@ -21,7 +21,8 @@ I2C=${1:--}
 KILL_AFTER=${2:-15}
 WD_MS=${3:-300}
 
-if [ "$I2C" = "-" ]; then SERVOD_ARGS=""; else SERVOD_ARGS="-i $I2C"; fi
+ADDR=${ADDR:-0x49}   # 0x49 = CRICKIT HAT, 0x40 = PCA9685
+if [ "$I2C" = "-" ]; then SERVOD_ARGS=""; else SERVOD_ARGS="-i $I2C -a $ADDR"; fi
 ts() { date +%H:%M:%S; }
 
 $BIN/servod $SERVOD_ARGS -t "$WD_MS" &

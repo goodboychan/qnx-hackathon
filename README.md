@@ -39,7 +39,7 @@ scp build/qnx/* qnxuser@<pi>:~/bin/
 
 # On the Pi (QNX)
 sudo ~/bin/rt_loop -p 1000 -d 60 -P 80 -c 3 -x          # 1 kHz loop latency, high-resolution timer
-sudo ~/bin/servod -i /dev/i2c1 -t 300 &                 # servos as /dev/servo/{pan,tilt}
+sudo ~/bin/servod -i /dev/i2c1 -a 0x49 -t 300 &         # CRICKIT HAT servos as /dev/servo/{pan,tilt}
 echo 90d > /dev/servo/pan                               # move the pan servo to 90 degrees
 sudo ~/bin/tracker -u 5 -P 60 -i /dev/servo -t 60       # USB camera -> detect -> servos, with stage timing
 sudo sh demo_failover.sh /dev/i2c1 15 300               # crash the vision process, watch it recover
@@ -73,7 +73,7 @@ QNX has the shortest and most repeatable worst case in every condition; Linux ha
 | --- | --- |
 | Raspberry Pi 5 8 GB | Two microSD cards: QNX 8.0 QSTI and Raspberry Pi OS (swap to switch OS) |
 | USB webcam | Logitech C922 for now (camera unit 5 on QNX, `/dev/video0` on Linux); Nova's eye camera later |
-| PCA9685 servo driver + pan/tilt servos | Nova's head; separate 5–6 V servo supply |
+| Adafruit CRICKIT HAT + pan/tilt servos | Replaces Nova's Mini Mega and servo/power board; servos on CRICKIT ports 1 (pan) and 2 (tilt), powered from its 5 V DC jack. A PCA9685 also works (`-a 0x40`) |
 | 5 V / 4 A USB-C supply | A 5 V / 3 A PD charger undervolted the board |
 
 ## Guides
@@ -91,11 +91,12 @@ QNX has the shortest and most repeatable worst case in every condition; Linux ha
 | --- | --- |
 | `src/rt_loop.c` | Periodic real-time loop latency benchmark (QNX 8.0 and Linux from one source) |
 | `src/tracker/` | Camera → detect → servo pipeline with per-stage timing (QNX camera API / Linux V4L2, PCA9685 over I2C or via servod) |
-| `src/servod/` | QNX resource manager exposing the servos as `/dev/servo/{pan,tilt}`, with a safety watchdog |
+| `src/servod/` | QNX resource manager exposing the servos as `/dev/servo/{pan,tilt}`, with a safety watchdog (CRICKIT HAT or PCA9685) |
 | `src/memload.c`, `src/kernload.c`, `src/membench.c`, `src/cpufreq.c` | Background loads and measurement helpers |
 | `Makefile` | `make` for Linux, `make qnx` for QNX 8.0 aarch64le |
 | `tools/run_suite.sh` | Automated latency suite (idle, memory, pipe IPC, UDP) |
 | `tools/demo_failover.sh` | Fault-isolation demo on QNX |
+| `tools/servo_check.sh` | Servo bring-up: moves pan and tilt one at a time through servod |
 | `tools/bl_switch.sh` | Pi 5 bootloader switch helper for bisecting (saves the firmware device tree per version) |
 | `tools/udpblast.c` | Fixed-rate UDP traffic generator for the network load |
 | `tools/build-rt-kernel.sh`, `tools/install-rt-kernel.sh` | Build a Pi 5 PREEMPT_RT kernel and install it next to the stock kernel |

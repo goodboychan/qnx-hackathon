@@ -164,7 +164,7 @@ int main(int argc, char **argv)
         default:
             fprintf(stderr,
                     "usage: %s [-d /dev/videoN (Linux)] [-u camera_unit (QNX, 5=USB)] [-W w] [-H h] [-t s] [-P prio]\n"
-                    "          [-i i2c_dev] [-a pca9685_addr] [-k gain] [-T luma_threshold] [-o frames.csv]\n",
+                    "          [-i i2c_dev] [-a addr: 0x40 PCA9685, 0x49 CRICKIT HAT] [-k gain] [-T luma_threshold] [-o frames.csv]\n",
                     argv[0]);
             return 2;
         }
