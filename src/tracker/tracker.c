@@ -23,9 +23,10 @@
  *   stops delivering frames, so nova_start.sh can restart the camera service.
  *   -R adds face recognition (SFace, face_ort.c) against the faces enrolled in -D: a new
  *   face is greeted with the nod only if it is someone enrolled (cosine similarity >= -m,
- *   averaged over 5 frames); a stranger is watched, not greeted. -E name enrols the face in
- *   view: 30 frames are averaged into <faces_dir>/<name>.emb and the tracker exits. Run it
- *   without -i so the head stays still.
+ *   averaged over 5 frames, up to 3 tries); a stranger is watched, not greeted. -E name
+ *   enrols the face in view: 30 frames are averaged into <faces_dir>/<name>.emb (then
+ *   <name>.2.emb, ...: enrol each person a few times, facing a little left, right, up) and
+ *   the tracker exits. Run it without -i so the head stays still.
  *
  * Copyright 2026 Chanseok Kang
  * SPDX-License-Identifier: Apache-2.0
@@ -84,14 +85,16 @@ static int idle;
 /* -R/-D/-m/-E: face recognition (needs -F). */
 static const char *id_model, *faces_dir, *enroll_name;
 static float id_min = 0.30f;
-#define MAX_FACES 16
+#define MAX_FACES 32
 #define ID_FRAMES 5      /* embeddings averaged before deciding who it is */
+#define ID_TRIES 3       /* windows of ID_FRAMES before calling it a stranger */
 #define ENROLL_FRAMES 30 /* embeddings averaged into an enrolled face */
 static char known_name[MAX_FACES][64];
 static float known_emb[MAX_FACES][FACE_EMB_DIM];
 static int nknown;
 static float acc[FACE_EMB_DIM];
-static int acc_n, identifying;
+static int acc_n, identifying, id_try;
+static volatile int id_ready; /* set once the recognition model is loaded (load_id below) */
 
 /* -S: if no camera frame arrives for this long, exit with status 3 so a supervisor can
  * restart the camera service (QNX's sometimes stops delivering frames). */
@@ -168,7 +171,7 @@ static int accumulate(const struct frame *f)
 {
 #ifdef HAVE_ORT
     float e[FACE_EMB_DIM];
-    if (face_embed(f, e) != 0)
+    if (!__atomic_load_n(&id_ready, __ATOMIC_ACQUIRE) || face_embed(f, e) != 0)
         return -1;
     for (int i = 0; i < FACE_EMB_DIM; i++)
         acc[i] += e[i];
@@ -211,6 +214,9 @@ static void load_faces(void)
         if (fp && fread(known_emb[nknown], sizeof(float), FACE_EMB_DIM, fp) == FACE_EMB_DIM) {
             memcpy(known_name[nknown], de->d_name, len - 4);
             known_name[nknown][len - 4] = '\0';
+            char *dot = strrchr(known_name[nknown], '.'); /* name.2.emb: a second view of name */
+            if (dot && dot[1] && strspn(dot + 1, "0123456789") == strlen(dot + 1))
+                *dot = '\0';
             nknown++;
         }
         if (fp)
@@ -220,6 +226,30 @@ static void load_faces(void)
         closedir(d);
 }
 
+/* Load the recognition model in the background: creating the SFace session takes about
+ * half a second, and tracking should not wait for it (after a crash the tracker must be
+ * back on camera frames as fast as possible). Until it is loaded, new faces are greeted
+ * once it is, a few frames later. */
+static void *load_id(void *arg)
+{
+    (void)arg;
+#ifdef HAVE_ORT
+    if (face_id_open(id_model) != 0) {
+        fprintf(stderr, "tracker: cannot load the recognition model %s\n", id_model);
+        return NULL;
+    }
+    load_faces();
+    printf("# recognition: %s, %d enrolled face%s", id_model, nknown, nknown == 1 ? "" : "s");
+    for (int k = 0; k < nknown; k++)
+        printf("%s%s", k ? ", " : " (", known_name[k]);
+    printf("%s, similarity >= %.2f%s\n", nknown ? ")" : "", id_min,
+           enroll_name ? "; enrolling, keep your face in view" : "");
+    fflush(stdout);
+    __atomic_store_n(&id_ready, 1, __ATOMIC_RELEASE);
+#endif
+    return NULL;
+}
+
 static void enroll(const struct frame *f, int found)
 {
     if (!found || stop || accumulate(f) < ENROLL_FRAMES)
@@ -227,6 +257,8 @@ static void enroll(const struct frame *f, int found)
     unit(acc);
     char path[512];
     snprintf(path, sizeof path, "%s/%s.emb", faces_dir, enroll_name);
+    for (int i = 2; access(path, F_OK) == 0 && i < 100; i++) /* keep earlier views */
+        snprintf(path, sizeof path, "%s/%s.%d.emb", faces_dir, enroll_name, i);
     FILE *fp = fopen(path, "wb");
     if (!fp || fwrite(acc, sizeof(float), FACE_EMB_DIM, fp) != FACE_EMB_DIM) {
         perror(path);
@@ -292,6 +324,7 @@ static void on_frame(const struct frame *f, void *arg)
             if (!last_face_ns || t - last_face_ns > GREET_AFTER_NS) {
                 if (id_model && !enroll_name) { /* find out who it is before greeting */
                     identifying = 1;
+                    id_try = 0;
                     acc_n = 0;
                     memset(acc, 0, sizeof acc);
                 } else {
@@ -303,6 +336,11 @@ static void on_frame(const struct frame *f, void *arg)
             if (identifying && accumulate(f) >= ID_FRAMES) {
                 float sim;
                 const int k = who(&sim);
+                if (k < 0 && ++id_try < ID_TRIES) { /* maybe still turning towards us: look again */
+                    acc_n = 0;
+                    memset(acc, 0, sizeof acc);
+                    goto decided;
+                }
                 identifying = 0;
                 if (k >= 0) {
                     nod_start_ns = t;
@@ -314,6 +352,7 @@ static void on_frame(const struct frame *f, void *arg)
                 }
                 fflush(stdout);
             }
+        decided:
             last_face_ns = t;
             idle = 0;
         } else if (t - (last_face_ns ? last_face_ns : t_first_ns) > IDLE_AFTER_NS) {
@@ -450,9 +489,9 @@ int main(int argc, char **argv)
                 fprintf(stderr, "-R needs -D faces_dir\n");
                 return 2;
             }
-            if (face_id_open(id_model) != 0)
-                return 1;
-            load_faces();
+            pthread_t lt;
+            pthread_create(&lt, NULL, load_id, NULL);
+            pthread_detach(lt);
         }
 #else
         fprintf(stderr, "this tracker was built without ONNX Runtime (see tools/fetch_onnxruntime.sh)\n");
@@ -467,13 +506,7 @@ int main(int argc, char **argv)
 #ifdef HAVE_ORT
         printf("face (%s, %s, %d thread%s, score >= %.2f)\n", face_model, face_describe(), face_threads,
                face_threads > 1 ? "s" : "", face_min);
-        if (id_model) {
-            printf("# recognition: %s, %d enrolled face%s", id_model, nknown, nknown == 1 ? "" : "s");
-            for (int k = 0; k < nknown; k++)
-                printf("%s%s", k ? ", " : " (", known_name[k]);
-            printf("%s, similarity >= %.2f%s\n", nknown ? ")" : "", id_min,
-                   enroll_name ? "; enrolling, keep your face in view" : "");
-        }
+
 #endif
     } else if (red_min > 0)
         printf("red (Cr - Cb >= %d)\n", red_min);
