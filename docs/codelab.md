@@ -111,7 +111,7 @@ Copy the programs, scripts and face model to the Pi:
 PI=qnxuser@qnxpi.local
 ssh $PI 'mkdir -p ~/bin ~/models'
 scp build/qnx/{tracker,servod,crickit} \
-    tools/{camera_yuyv.sh,nova_start.sh,demo_failover.sh,servo_check.sh} $PI:bin/
+    tools/{camera_yuyv.sh,nova_start.sh,nova.slm,nova_tracker.sh,demo_failover.sh,servo_check.sh} $PI:bin/
 scp models/ultraface/version-RFB-320.onnx $PI:models/ultraface-rfb320.onnx
 ```
 
@@ -242,7 +242,7 @@ sudo /bin/sh ~/bin/demo_failover.sh /dev/i2c1 15 300 face
 
 ## Step 9. One command for the whole robot (10 min)
 
-`nova_start.sh` is the product version of Step 8: it applies the camera fix, starts servod, and keeps the tracker running with behaviour switched on (`-B`): a two-dip nod when a new face appears, and a slow look around when nobody has been in view for a few seconds. If the tracker exits for any reason it is restarted after 1 s, and if the camera stopped delivering frames the camera service is restarted first.
+`nova_start.sh` is the product version of Step 8. It starts its own instance of QNX's System Launch and Monitor (SLM) with `nova.slm`, which describes three components and their dependencies: the camera fix, servod (ready once `/dev/servo/pan` exists) and the tracker with behaviour switched on (`-B`): a two-dip nod when a new face appears, and a slow look around when nobody has been in view for a few seconds. SLM restarts the tracker as soon as it exits for any reason, and if the camera had stopped delivering frames, `nova_tracker.sh` restarts the camera service first.
 
 ```bash
 sudo slay servod tracker 2>/dev/null
@@ -250,7 +250,7 @@ sudo /bin/sh ~/bin/nova_start.sh            # Ctrl-C to stop, or `touch /tmp/nov
 tail -f /tmp/nova.log                       # from another shell
 ```
 
-**Checkpoint:** walk into view and the head nods hello; step away and it starts looking around. Kill the tracker again and watch the log record the restart.
+**Checkpoint:** walk into view and the head nods hello; step away and it starts looking around. Kill the tracker again: the log shows `slm: Component 'tracker' ... terminated unexpectedly` and the restart. `sudo slmctl -n /dev/slm-nova "listall -v"` lists the components and their state.
 
 ## Step 10 (optional). Measure it (20 min)
 

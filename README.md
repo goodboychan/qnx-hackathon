@@ -17,12 +17,13 @@ flowchart LR
     cam["USB eye camera<br/>QNX camera service"] -- "frames, 29 fps" --> trk["<b>tracker</b> (vision)<br/>UltraFace on ONNX Runtime, 26 ms/frame<br/>SCHED_FIFO 60 on CPU 3, runs as qnxuser"]
     trk -- "write() to /dev/servo/pan, tilt<br/>(QNX messages)" --> srv["<b>servod</b> (motion), a resource manager<br/>clamps to joint limits · 50 Hz smooth profile<br/>300 ms watchdog sends the head home<br/>drops root after start"]
     srv -- "I2C, 50 Hz" --> hw["CRICKIT HAT<br/>neck and face servos"]
-    sup["<b>nova_start.sh</b> supervisor"] -. "restarts after any exit" .-> trk
+    sup["<b>SLM</b> (System Launch and Monitor)<br/>tools/nova.slm"] -. "launches in order,<br/>restarts on any exit" .-> trk
+    sup -.-> srv
 ```
 
 - **It follows you.** The tracker finds faces in the eye camera's frames on the device and steers the neck and the face joint to keep you in the centre.
 - **It behaves like a product.** One command starts everything (`nova_start.sh`). It nods hello when a new face appears and slowly looks around when nobody is there.
-- **It fails safe.** The tracker never touches the motors. It writes target positions to `/dev/servo`, which belongs to servod. When the tracker dies or stalls, servod notices the silence after 300 ms and brings the head home on its own smooth profile; the supervisor restarts the tracker, which sees its first frame about 0.5 s after it starts.
+- **It fails safe.** The tracker never touches the motors. It writes target positions to `/dev/servo`, which belongs to servod. When the tracker dies or stalls, servod notices the silence after 300 ms and brings the head home on its own smooth profile. QNX's System Launch and Monitor (SLM) restarts the tracker at once, and it sees its first frame about 0.5 s after it starts.
 - **Neither process holds root while the robot runs.** servod needs root only to register `/dev/servo` and open the I2C bus, then becomes an ordinary user and locks itself out of setuid; the tracker is started as an ordinary user.
 
 ## How this project uses QNX 8.0
@@ -32,7 +33,8 @@ Everything here builds with the QNX SDP 8.0 toolchain and runs on the Pi 5 under
 | QNX technology | Where | What it does here |
 | --- | --- | --- |
 | Resource manager and Neutrino message passing | `src/servod/servod.c`: `main()` (`dispatch_create`, `resmgr_attach`, thread pool), `io_write()`, `io_read()` | The servos become files, `/dev/servo/{pan,tilt,face}`. Each `write()` is a message to servod, handled at the sender's priority; servod clamps it and moves the joint itself |
-| Microkernel process isolation and restart | `motion()` in `servod.c` (the watchdog); `tools/nova_start.sh`, `tools/demo_failover.sh` | Kill the vision process: the head goes home 0.3 s later, the supervisor restarts the tracker, tracking resumes. Nothing else on the Pi notices |
+| Microkernel process isolation and restart | `motion()` in `servod.c` (the watchdog); `tools/demo_failover.sh` | Kill the vision process: the head goes home 0.3 s later, the tracker is restarted, tracking resumes. Nothing else on the Pi notices |
+| System Launch and Monitor (SLM) | `tools/nova.slm`, started by `tools/nova_start.sh` as its own instance (`slm -n /dev/slm-nova`); `tools/nova_tracker.sh` | Starts the camera setup, servod (ready when `/dev/servo/pan` exists) and the tracker in dependency order, and restarts any that exits |
 | Abilities and least privilege | `drop_privileges()` in `servod.c` (`setuid`, `procmgr_ability()` locking `PROCMGR_AID_SETUID`); `on -u` in the launch scripts | servod keeps root only to register its paths at start-up; the tracker never has it |
 | Real-time scheduling without root | `on_frame()` in `src/tracker/tracker.c` (`pthread_setschedparam`, `SCHED_FIFO` 60); `on -C 3` | The camera callback, including face detection, runs at a fixed real-time priority on its own core |
 | QNX Sensor Framework camera API | `src/tracker/cam_qnx.c` (`camera_open`, `camera_start_viewfinder`, `frametimestamp`); `tools/camera_yuyv.sh` | USB camera frames with monotonic capture timestamps; the sensor service restarted with a YUYV configuration for a camera that offers MJPEG first |
@@ -63,12 +65,12 @@ Things we found about QNX on the Pi 5 along the way, with fixes or workarounds:
 source ~/qnx800/qnxsdp-env.sh
 sh tools/fetch_onnxruntime.sh              # ONNX Runtime 1.24.4 headers and library, SHA-256 pinned
 make qnx                                   # build/qnx/{tracker,servod,crickit,rt_loop,...}
-scp build/qnx/{tracker,servod,crickit} tools/{nova_start.sh,camera_yuyv.sh,demo_failover.sh,servo_check.sh} qnxuser@<pi>:bin/
+scp build/qnx/{tracker,servod,crickit} tools/{nova_start.sh,nova.slm,nova_tracker.sh,camera_yuyv.sh,demo_failover.sh,servo_check.sh} qnxuser@<pi>:bin/
 scp models/ultraface/version-RFB-320.onnx qnxuser@<pi>:models/ultraface-rfb320.onnx
 
 # On the Pi (QNX 8.0)
 sudo apk add onnxruntime                   # once
-sudo /bin/sh ~/bin/nova_start.sh           # the whole robot: camera, servod, tracker, supervisor
+sudo /bin/sh ~/bin/nova_start.sh           # the whole robot, launched and monitored by SLM
 sudo slay -s KILL tracker                  # from another shell: crash the AI and watch it recover
 sudo ~/bin/rt_loop -p 1000 -d 60 -P 80 -c 3 -x    # 1 kHz loop latency, high-resolution timer
 
@@ -139,7 +141,7 @@ Any pan/tilt head with hobby servos and a UVC camera works; [the codelab](docs/c
 | `models/ultraface/` | UltraFace RFB-320 face detector (ONNX) and its MIT licence |
 | `assets/logo/` | Logo, Devpost thumbnail, social preview, video end card |
 | `Makefile` | `make` for Linux, `make qnx` for QNX 8.0 aarch64le |
-| `tools/nova_start.sh` | Start the whole robot on QNX and supervise it |
+| `tools/nova_start.sh`, `tools/nova.slm`, `tools/nova_tracker.sh` | Start the whole robot on QNX under its own SLM instance, which launches and monitors servod and the tracker |
 | `tools/demo_failover.sh` | Fault-isolation demo: crash the vision process, watch it recover |
 | `tools/camera_yuyv.sh`, `tools/servo_check.sh`, `tools/nod.sh` | Camera fix, servo bring-up check, a nod for video |
 | `tools/fetch_onnxruntime.sh`, `tools/install_tracker_linux.sh` | ONNX Runtime for both OSes; Linux install for the comparison |

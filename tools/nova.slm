@@ -1,0 +1,39 @@
+<!--
+  Nova on QNX 8.0, launched and monitored by SLM (System Launch and Monitor).
+
+    sudo slm -n /dev/slm-nova -R 30/min /data/home/qnxuser/bin/nova.slm
+
+  tools/nova_start.sh runs exactly that (and tools/nova_autostart.sh makes it start at boot).
+  SLM starts the components in dependency order and restarts any that exits:
+  - camera:  restart the camera service with YUYV for the USB camera, then exit;
+  - servod:  the servo resource manager; ready once /dev/servo/pan exists. It drops root
+             to qnxuser after registering /dev/servo (-U);
+  - tracker: face tracking with Nova's behaviour, run as qnxuser on CPU 3 at SCHED_FIFO 60
+             by nova_tracker.sh, which also restarts the camera service if the tracker
+             stopped because frames stopped arriving.
+  The neck lift (CRICKIT port 3) is not in here: it must already hold the head (see
+  docs/codelab.md, step 5).
+
+  Copyright 2026 Chanseok Kang
+  SPDX-License-Identifier: Apache-2.0
+-->
+<SLM:system>
+  <SLM:component name="camera">
+    <SLM:command>/bin/sh</SLM:command>
+    <SLM:args>/data/home/qnxuser/bin/camera_yuyv.sh</SLM:args>
+    <SLM:waitfor wait="exit" />
+  </SLM:component>
+
+  <SLM:component name="servod">
+    <SLM:command>/data/home/qnxuser/bin/servod</SLM:command>
+    <SLM:args>-i /dev/i2c1 -a 0x49 -t 300 -s 10 -A 1 -U qnxuser</SLM:args>
+    <SLM:waitfor wait="pathname">/dev/servo/pan</SLM:waitfor>
+  </SLM:component>
+
+  <SLM:component name="tracker">
+    <SLM:depend>camera</SLM:depend>
+    <SLM:depend>servod</SLM:depend>
+    <SLM:command>/bin/sh</SLM:command>
+    <SLM:args>/data/home/qnxuser/bin/nova_tracker.sh</SLM:args>
+  </SLM:component>
+</SLM:system>

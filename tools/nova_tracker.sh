@@ -1,0 +1,23 @@
+#!/bin/sh
+# Run Nova's tracker once, as SLM's "tracker" component (tools/nova.slm). SLM starts this as
+# root and starts it again whenever it exits.
+#
+# The tracker itself never runs as root: `on -u` starts it as RUN_AS (default qnxuser), on
+# CPU 3, at SCHED_FIFO 60 (allowed without root on QNX). If it exits with status 3 (no
+# camera frames for 3 s), the camera service is restarted before SLM starts the next run.
+#
+# Copyright 2026 Chanseok Kang
+# SPDX-License-Identifier: Apache-2.0
+BIN=${BIN:-/data/home/qnxuser/bin}
+MODEL=${MODEL:-/data/home/qnxuser/models/ultraface-rfb320.onnx}
+RUN_AS=${RUN_AS:-qnxuser}
+
+echo "$(date +%H:%M:%S) nova: tracker starting"
+on -C 3 -u "$RUN_AS" "$BIN/tracker" -u 5 -W 640 -H 480 -t 86400 -P 60 -s 8 -B -F "$MODEL" -i /dev/servo
+RC=$?
+echo "$(date +%H:%M:%S) nova: tracker exited (status $RC)"
+if [ "$RC" = 3 ]; then
+    echo "$(date +%H:%M:%S) nova: camera stalled: restarting the camera service"
+    /bin/sh "$BIN/camera_yuyv.sh"
+fi
+exit "$RC"
