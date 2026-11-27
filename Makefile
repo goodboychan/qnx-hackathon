@@ -6,13 +6,17 @@
 
 CFLAGS ?= -O2 -Wall -Wextra
 PROGS := rt_loop memload membench cpufreq kernload crickit
+ARM64_PROGS := memwrite   # AArch64 instructions: QNX build, or natively on the Pi
 
 .PHONY: all linux qnx clean
 
 all: linux
 
 linux: $(addprefix build/linux/,$(PROGS))
-qnx: $(addprefix build/qnx/,$(PROGS))
+ifeq ($(shell uname -m),aarch64)
+linux: $(addprefix build/linux/,$(ARM64_PROGS))
+endif
+qnx: $(addprefix build/qnx/,$(PROGS) $(ARM64_PROGS))
 
 build/linux/%: src/%.c
 	@mkdir -p $(dir $@)
