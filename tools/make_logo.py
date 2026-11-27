@@ -57,22 +57,24 @@ def f(v):
     return f"{v:.1f}".rstrip("0").rstrip(".")
 
 
-def arrow_path():
+def arrow_path(p=1.0):
+    """The arrow; p < 1 draws only its first part (for the video), with the head at the leading end."""
     n = 120
     outer, inner = [], []
     for i in range(n + 1):
-        u = i / n
+        u = i / n * p
         th = math.radians(ARC_FROM + (ARC_TO - ARC_FROM) * u)
         w = TAIL_W + (SHAFT_W - TAIL_W) * (u ** 0.7)
         for lst, r in ((outer, ARC_R + w / 2), (inner, ARC_R - w / 2)):
             lst.append((C[0] + r * math.cos(th), C[1] + r * math.sin(th)))
-    th = math.radians(ARC_TO)
+    th = math.radians(ARC_FROM + (ARC_TO - ARC_FROM) * p)
+    k = min(1.0, p / 0.25)                    # the head grows in over the first quarter
     nx, ny = math.cos(th), math.sin(th)       # outward normal at the end
     tx, ty = math.sin(th), -math.cos(th)      # direction of travel (angle decreasing)
     ex, ey = C[0] + ARC_R * nx, C[1] + ARC_R * ny
-    b_out = (ex + HEAD_HALF * nx, ey + HEAD_HALF * ny)
-    b_in = (ex - HEAD_HALF * nx, ey - HEAD_HALF * ny)
-    tip = (ex + HEAD_LEN * tx, ey + HEAD_LEN * ty)
+    b_out = (ex + k * HEAD_HALF * nx, ey + k * HEAD_HALF * ny)
+    b_in = (ex - k * HEAD_HALF * nx, ey - k * HEAD_HALF * ny)
+    tip = (ex + k * HEAD_LEN * tx, ey + k * HEAD_LEN * ty)
     pts = outer + [b_out, tip, b_in] + inner[::-1]
     d = "M " + " L ".join(f"{f(x)} {f(y)}" for x, y in pts)
     d += " Z"
@@ -103,6 +105,33 @@ def mark(uid, x, y, h, ink=NAVY, accent=ORANGE, full=True):
     if full:
         out += (f'<circle cx="{f(PIVOT[0])}" cy="{f(PIVOT[1])}" r="{f(PIVOT_R)}" fill="{ink}"/>'
                 f'<path d="{ARROW}" fill="{accent}"/>')
+    return out + "</g>"
+
+
+def mark_posed(uid, x, y, h, head_deg=0.0, arrow=1.0, pupil=1.0, ink=NAVY, accent=ORANGE):
+    """The full mark in a pose, for the video's animated end card.
+
+    head_deg turns the head about the neck joint (positive: clockwise, face down); arrow (0..1) is how
+    much of the arrow is drawn; pupil (0..1) scales the pupil (0: the camera eye is off).
+    The gap ring is centred on the neck joint, so it stays put while the head turns.
+    """
+    bx0, by0, bx1, by1 = BOX
+    s = h / (by1 - by0)
+    gap = f'<circle cx="{f(PIVOT[0])}" cy="{f(PIVOT[1])}" r="{f(GAP_R)}" fill="#000"/>'
+    eye = f'<circle cx="{f(EYE[0])}" cy="{f(EYE[1])}" r="{f(EYE_R)}" fill="#000"/>'
+    box = 'maskUnits="userSpaceOnUse" x="-200" y="-200" width="1200" height="1300"'
+    out = (f'<g transform="translate({f(x)} {f(y)}) scale({s:.5f}) translate({f(-bx0)} {f(-by0)})">'
+           f'<mask id="{uid}h" {box}><rect x="-200" y="-200" width="1200" height="1300" fill="#fff"/>{eye}{gap}</mask>'
+           f'<mask id="{uid}s" {box}><rect x="-200" y="-200" width="1200" height="1300" fill="#fff"/>{gap}</mask>'
+           f'<path d="{STAND}" fill="{ink}" mask="url(#{uid}s)"/>'
+           f'<circle cx="{f(PIVOT[0])}" cy="{f(PIVOT[1])}" r="{f(PIVOT_R)}" fill="{ink}"/>'
+           f'<g transform="rotate({head_deg:.3f} {f(PIVOT[0])} {f(PIVOT[1])})">'
+           f'<g fill="{ink}" mask="url(#{uid}h)"><circle cx="{f(C[0])}" cy="{f(C[1])}" r="{f(R_HEAD)}"/><path d="{FACE}"/></g>')
+    if pupil > 0:
+        out += f'<circle cx="{f(PUPIL[0])}" cy="{f(PUPIL[1])}" r="{PUPIL_R * pupil:.2f}" fill="{ink}"/>'
+    out += "</g>"
+    if arrow > 0:
+        out += f'<path d="{arrow_path(arrow)[0]}" fill="{accent}"/>'
     return out + "</g>"
 
 
@@ -144,16 +173,23 @@ def build():
                                   + text(560, 450, 24, "Raspberry Pi 5 · ONNX Runtime · Apache-2.0", 500, fill=ORANGE),
                                   bg=CREAM, title=TITLE)
 
-    eh = 560
-    files["endcard-16x9.svg"] = svg(1920, 1080, mark("e", (1920 - width_for(eh)) / 2, 110, eh)
-                                    + text(960, 790, 72, TITLE, 700, anchor="middle")
-                                    + text(960, 870, 36, "Open source, with a step-by-step tutorial", 400,
-                                           anchor="middle", opacity=0.75)
-                                    + text(960, 940, 34, REPO, 500, fill=ORANGE, anchor="middle")
-                                    + text(960, 1010, 26, "QNX 8.0 · Raspberry Pi 5 · ONNX Runtime", 400,
-                                           anchor="middle", opacity=0.6),
-                                    bg=CREAM, title=TITLE)
+    files["endcard-16x9.svg"] = endcard()
     return files
+
+
+def endcard(pose=None, reveal=(1.0, 1.0, 1.0, 1.0)):
+    """The 1920 x 1080 end card. For the video's animation, pose = (head_deg, arrow, pupil) poses the
+    mark and reveal (0..1 per text line) fades each line in as it rises into place."""
+    eh = 560
+    mx = (1920 - width_for(eh)) / 2
+    m = mark("e", mx, 110, eh) if pose is None else mark_posed("e", mx, 110, eh, *pose)
+    lines = [(790, 72, TITLE, 700, NAVY, 1.0), (870, 36, "Open source, with a step-by-step tutorial", 400, NAVY, 0.75),
+             (940, 34, REPO, 500, ORANGE, 1.0), (1010, 26, "QNX 8.0 · Raspberry Pi 5 · ONNX Runtime", 400, NAVY, 0.6)]
+    body = m
+    for (y, size, words, weight, fill, op), r in zip(lines, reveal):
+        if r > 0:
+            body += text(960, y + 24 * (1 - r), size, words, weight, fill=fill, anchor="middle", opacity=op * r)
+    return svg(1920, 1080, body, bg=CREAM, title=TITLE)
 
 
 def to_png(svg_path, png_path):
