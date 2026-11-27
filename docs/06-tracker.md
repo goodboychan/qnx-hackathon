@@ -164,3 +164,16 @@ First timing on QNX (2026-11-27, 640x480 camera at 29.4 fps, no servos, 5 s per 
 Every configuration keeps up with the camera (no frames dropped). With one thread the detector time varies by less than half a millisecond between the median and the 99th percentile. With no face in view, slim-320 reported a face in 30 to 40 of 136 frames at score 0.7 and RFB-320 in 0 or 1, so RFB-320 is the default.
 
 The QNX onnxruntime package prints several hundred "Schema error ... already registered" lines while a session is created (its `libonnx` registers the operator schemas twice) and warns that it does not recognise the CPU vendor; neither affects the results. `face_ort.c` hides stderr during session creation; `TRACKER_ORT_VERBOSE=1` shows it.
+
+### Face tracking on the robot (QNX)
+
+40 s with a person moving in front of Nova, `tracker -F ... -s 8 -i /dev/servo` (one inference thread), servod `-t 500 -s 10 -A 1`: 1167 frames at 29.4 fps, a face found in 1139.
+
+| Stage (µs) | min | p50 | p99 | max |
+| --- | --- | --- | --- | --- |
+| capture → callback | 1030 | 1063 | 1162 | 1321 |
+| callback → detected (face detector) | 24939 | 26055 | 26637 | 28353 |
+| detected → servo | 25 | 41 | 52 | 64 |
+| capture → servo | 26038 | 27155 | 27764 | 29560 |
+
+The face stayed within 0.05 of the image centre horizontally and 0.025 vertically (medians; 90th percentile 0.14 for both). Tilt spent much of the run at its upper limit (1850 µs) because the face was above the head. Per-frame data: `results/2026-11-27-nova/qnx-face-40s.csv`.
