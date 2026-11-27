@@ -111,8 +111,9 @@ Copy the programs, scripts and face model to the Pi:
 PI=qnxuser@qnxpi.local
 ssh $PI 'mkdir -p ~/bin ~/models'
 scp build/qnx/{tracker,servod,crickit} \
-    tools/{camera_yuyv.sh,nova_start.sh,nova.slm,nova_tracker.sh,demo_failover.sh,servo_check.sh} $PI:bin/
+    tools/{camera_yuyv.sh,nova_start.sh,nova.slm,nova_tracker.sh,nova_log.sh,nova_autostart.sh,demo_failover.sh,servo_check.sh} $PI:bin/
 scp models/ultraface/version-RFB-320.onnx $PI:models/ultraface-rfb320.onnx
+scp models/sface/sface-2021dec.onnx $PI:models/sface-2021dec.onnx     # face recognition, used in Step 9
 ```
 
 On the Pi, install the ONNX Runtime package from the QNX open-source repository (the same build the host linked against):
@@ -240,9 +241,9 @@ sudo /bin/sh ~/bin/demo_failover.sh /dev/i2c1 15 300 face
 
 **Checkpoint:** after the kill, servod reports the watchdog about 0.3 s later, and the restarted tracker prints `first frame ... ms after start` and finds your face again.
 
-## Step 9. One command for the whole robot (10 min)
+## Step 9. One command for the whole robot, and faces it knows (15 min)
 
-`nova_start.sh` is the product version of Step 8. It starts its own instance of QNX's System Launch and Monitor (SLM) with `nova.slm`, which describes three components and their dependencies: the camera fix, servod (ready once `/dev/servo/pan` exists) and the tracker with behaviour switched on (`-B`): a two-dip nod when a new face appears, and a slow look around when nobody has been in view for a few seconds. SLM restarts the tracker as soon as it exits for any reason, and if the camera had stopped delivering frames, `nova_tracker.sh` restarts the camera service first.
+`nova_start.sh` is the product version of Step 8. It starts its own instance of QNX's System Launch and Monitor (SLM) with `nova.slm`, which describes three components and their dependencies: the camera fix, servod (ready once `/dev/servo/pan` exists) and the tracker with behaviour switched on (`-B`): a two-dip nod for a new face, and a slow look around when nobody has been in view for a few seconds. SLM restarts the tracker as soon as it exits for any reason, and if the camera had stopped delivering frames, `nova_tracker.sh` restarts the camera service first.
 
 ```bash
 sudo slay servod tracker 2>/dev/null
@@ -253,6 +254,20 @@ tail -f /tmp/nova.log                       # from another shell
 **Checkpoint:** walk into view and the head nods hello; step away and it starts looking around. Kill the tracker again: the log shows `slm: Component 'tracker' ... terminated unexpectedly` and the restart. `sudo slmctl -n /dev/slm-nova "listall -v"` lists the components and their state.
 
 To start Nova at power-on, run `sudo /bin/sh ~/bin/nova_autostart.sh enable` (copy `nova_autostart.sh` to `~/bin` first). It adds Nova to the end of the system's `post_startup.sh` and has the system start the camera service with Nova's YUYV configuration, so the service comes up only once: restarting it while it is still bringing the USB camera up can break the camera's stream until the camera is unplugged. `disable` restores the original file. Only enable it when the servo supply stays on, so the neck keeps holding the head across reboots.
+
+**Teach it who you are.** The kit this codelab grew out of was meant to recognise faces; a second network does that here. Sit in front of the camera and enrol yourself, without `-i` so the head stays still. Run it two or three times, facing a little left, right and up; each run adds one view (`you.emb`, `you.2.emb`, ...):
+
+```bash
+~/bin/tracker -u 5 -t 30 -F ~/models/ultraface-rfb320.onnx \
+    -R ~/models/sface-2021dec.onnx -D ~/models/faces -E you
+# enrolled you from 30 frames: /data/home/qnxuser/models/faces/you.emb
+```
+
+Start Nova again: `nova_tracker.sh` switches recognition on as soon as a face is enrolled. Now only people it knows get the nod, and the log names them (`hello, you (similarity 0.64) - nodding`); a face it does not know is followed but not greeted. Recognition loads in the background, so it never delays the restart after a crash.
+
+**Checkpoint:** you get the nod and your name in the log; someone who is not enrolled gets `a face I do not know`.
+
+`sh ~/bin/nova_log.sh` follows the log with only the lines that matter (toybox `tail -f` cannot follow a file on QNX 8.0).
 
 ## Step 10 (optional). Measure it (20 min)
 
