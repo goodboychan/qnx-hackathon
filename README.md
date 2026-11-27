@@ -88,6 +88,8 @@ Idle, all three keep up with the camera. Under memory load QNX's face detector s
 
 ## Guides
 
+**Start here: [the codelab](docs/codelab.md)**, a step-by-step tutorial from an empty SD card to a face-tracking robot head that survives its AI crashing (about 3 hours). The numbered guides below hold the details and the measurements.
+
 1. [Host and QNX SDP setup](docs/01-host-sdp-setup.md): WSL2 host, myQNX license, QNX Software Center, SDP 8.0.5, toolchain check
 2. [Pi 5 setup: Linux and QNX boot media](docs/02-rpi5-dual-boot.md): Raspberry Pi OS, building and flashing the QNX image, the bootloader known issue
 3. [Inference, camera and actuator setup](docs/03-hardware-inference.md): camera options, PCA9685 servos, wiring
