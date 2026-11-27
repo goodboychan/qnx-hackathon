@@ -252,6 +252,8 @@ tail -f /tmp/nova.log                       # from another shell
 
 **Checkpoint:** walk into view and the head nods hello; step away and it starts looking around. Kill the tracker again: the log shows `slm: Component 'tracker' ... terminated unexpectedly` and the restart. `sudo slmctl -n /dev/slm-nova "listall -v"` lists the components and their state.
 
+To start Nova at power-on, run `sudo /bin/sh ~/bin/nova_autostart.sh enable` (copy `nova_autostart.sh` to `~/bin` first). It adds Nova to the end of the system's `post_startup.sh` and has the system start the camera service with Nova's YUYV configuration, so the service comes up only once: restarting it while it is still bringing the USB camera up can break the camera's stream until the camera is unplugged. `disable` restores the original file. Only enable it when the servo supply stays on, so the neck keeps holding the head across reboots.
+
 ## Step 10 (optional). Measure it (20 min)
 
 Every frame is timestamped from the camera to the servo command. Add `-o frames.csv` to the tracker for one row per frame (`capture_ns`, `callback_ns`, `detected_ns`, `servo_ns`, the face position and the servo pulses), and the run ends with a table of each stage's min, average, percentiles and max.

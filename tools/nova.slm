@@ -5,7 +5,8 @@
 
   tools/nova_start.sh runs exactly that (and tools/nova_autostart.sh makes it start at boot).
   SLM starts the components in dependency order and restarts any that exits:
-  - camera:  restart the camera service with YUYV for the USB camera, then exit;
+  - camera:  restart the camera service with YUYV for the USB camera unless it already
+             runs that way (at boot, nova_autostart.sh has the system start it so), then exit;
   - servod:  the servo resource manager; ready once /dev/servo/pan exists. It drops root
              to qnxuser after registering /dev/servo (-U);
   - tracker: face tracking with Nova's behaviour, run as qnxuser on CPU 3 at SCHED_FIFO 60
@@ -20,7 +21,7 @@
 <SLM:system>
   <SLM:component name="camera">
     <SLM:command>/bin/sh</SLM:command>
-    <SLM:args>/data/home/qnxuser/bin/camera_yuyv.sh</SLM:args>
+    <SLM:args>/data/home/qnxuser/bin/camera_yuyv.sh --if-needed</SLM:args>
     <SLM:waitfor wait="exit" />
   </SLM:component>
 
