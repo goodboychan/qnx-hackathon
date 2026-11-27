@@ -56,6 +56,14 @@ int face_detect(const struct frame *f, float min_score, float *cx, float *cy, fl
 const char *face_describe(void);
 void face_close(void);
 
+/* Face recognition (face_ort.c, SFace on ONNX Runtime): face_embed() turns the face found by
+ * the last successful face_detect() into a unit-length embedding; two embeddings of the
+ * same person have a high dot product (cosine similarity). */
+#define FACE_ID_SIZE 112
+#define FACE_EMB_DIM 128
+int face_id_open(const char *model); /* after face_open() */
+int face_embed(const struct frame *f, float emb[FACE_EMB_DIM]);
+
 int64_t now_ns(void);
 
 #endif

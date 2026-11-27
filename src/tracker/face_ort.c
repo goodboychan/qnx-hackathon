@@ -16,6 +16,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 #include <fcntl.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -40,6 +41,7 @@ static int timing, copy_frame;
 static int64_t t_pre, t_inf, t_copy, max_pre, max_inf, max_copy;
 static long runs;
 static uint8_t *copy_buf;
+static float last_box[4]; /* last detected face, corners normalised to the frame */
 static size_t copy_len;
 
 /* The QNX onnxruntime package prints hundreds of harmless "Schema error ... already
@@ -265,7 +267,7 @@ int face_detect(const struct frame *f, float min_score, float *cx, float *cy, fl
         if (n > 0 && scores[2 * best + 1] >= min_score) {
             /* average the confident boxes that overlap the best one: a steadier centre */
             const float *bb = boxes + 4 * best;
-            float sw = 0, sx = 0, sy = 0;
+            float sw = 0, sx = 0, sy = 0, sb[4] = { 0, 0, 0, 0 };
             for (size_t i = 0; i < n; i++) {
                 const float s = scores[2 * i + 1];
                 const float *b = boxes + 4 * i;
@@ -273,8 +275,12 @@ int face_detect(const struct frame *f, float min_score, float *cx, float *cy, fl
                     sw += s;
                     sx += s * (b[0] + b[2]) * 0.5f;
                     sy += s * (b[1] + b[3]) * 0.5f;
+                    for (int k = 0; k < 4; k++)
+                        sb[k] += s * b[k];
                 }
             }
+            for (int k = 0; k < 4; k++)
+                last_box[k] = sb[k] / sw;
             *cx = sx / sw - 0.5f;
             *cy = sy / sw - 0.5f;
             *score = scores[2 * best + 1];
@@ -286,8 +292,97 @@ int face_detect(const struct frame *f, float min_score, float *cx, float *cy, fl
     return found;
 }
 
+/* ---- Face recognition: SFace (OpenCV Zoo, Apache 2.0) on the same runtime ----
+ * Input 1x3x112x112 RGB, 0..255 (the model normalises internally); output a 128-float
+ * embedding. SFace was trained on faces aligned to five landmarks; UltraFace gives only a
+ * box, so the crop is a square around the box with a 15% margin, which kept the same person
+ * and other people apart in our tests (see docs/06-tracker.md). */
+static OrtSession *id_session;
+static OrtValue *id_input;
+static float *id_buf;
+static char *id_in_name, *id_out_name;
+
+int face_id_open(const char *model)
+{
+    if (!ort || !env)
+        return -1;
+    OrtSessionOptions *opt = NULL;
+    if (!ok(ort->CreateSessionOptions(&opt)) || !ok(ort->SetIntraOpNumThreads(opt, 1)) ||
+        !ok(ort->SetSessionGraphOptimizationLevel(opt, ORT_ENABLE_ALL)) ||
+        !ok(ort->AddSessionConfigEntry(opt, "session.intra_op.allow_spinning", "0")))
+        return -1;
+    const int saved = quiet_begin();
+    OrtStatus *st = ort->CreateSession(env, model, opt, &id_session);
+    quiet_end(saved);
+    ort->ReleaseSessionOptions(opt);
+    OrtAllocator *alloc;
+    if (!ok(st) || !ok(ort->GetAllocatorWithDefaultOptions(&alloc)) ||
+        !ok(ort->SessionGetInputName(id_session, 0, alloc, &id_in_name)) ||
+        !ok(ort->SessionGetOutputName(id_session, 0, alloc, &id_out_name)))
+        return -1;
+    id_buf = calloc(3 * FACE_ID_SIZE * FACE_ID_SIZE, sizeof *id_buf);
+    const int64_t shape[4] = { 1, 3, FACE_ID_SIZE, FACE_ID_SIZE };
+    if (!id_buf || !ok(ort->CreateTensorWithDataAsOrtValue(meminfo, id_buf, 3 * FACE_ID_SIZE * FACE_ID_SIZE * sizeof *id_buf,
+                                                           shape, 4, ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT, &id_input)))
+        return -1;
+    return 0;
+}
+
+int face_embed(const struct frame *f, float emb[FACE_EMB_DIM])
+{
+    if (!id_session)
+        return -1;
+    /* square crop around the last box, 15% margin, in pixels */
+    const float bw = (last_box[2] - last_box[0]) * f->width, bh = (last_box[3] - last_box[1]) * f->height;
+    const float side = (bw > bh ? bw : bh) * 1.15f;
+    const float cx = (last_box[0] + last_box[2]) * 0.5f * f->width, cy = (last_box[1] + last_box[3]) * 0.5f * f->height;
+    const int n = FACE_ID_SIZE;
+    float *r = id_buf, *g = id_buf + n * n, *b = id_buf + 2 * n * n;
+    for (int oy = 0; oy < n; oy++) {
+        int y = (int)(cy - side / 2 + (oy + 0.5f) * side / n);
+        y = y < 0 ? 0 : y >= f->height ? f->height - 1 : y;
+        const uint8_t *row = f->y + (long)y * f->stride;
+        const long crow = (long)(y >> f->uv_yshift) * f->uv_stride;
+        for (int ox = 0; ox < n; ox++) {
+            int x = (int)(cx - side / 2 + (ox + 0.5f) * side / n);
+            x = x < 0 ? 0 : x >= f->width ? f->width - 1 : x;
+            const long c = crow + (long)(x >> f->uv_xshift) * f->uv_step;
+            const float Y = 1.164f * ((float)row[(long)x * f->step] - 16.0f);
+            const float U = (float)f->u[c] - 128.0f, V = (float)f->v[c] - 128.0f;
+            *r++ = clampf(Y + 1.596f * V, 0, 255);
+            *g++ = clampf(Y - 0.392f * U - 0.813f * V, 0, 255);
+            *b++ = clampf(Y + 2.017f * U, 0, 255);
+        }
+    }
+    OrtValue *out = NULL;
+    const char *in_names[1] = { id_in_name }, *out_names[1] = { id_out_name };
+    if (!ok(ort->Run(id_session, NULL, in_names, (const OrtValue *const *)&id_input, 1, out_names, 1, &out)))
+        return -1;
+    float *e;
+    int rc = -1;
+    if (ok(ort->GetTensorMutableData(out, (void **)&e))) {
+        double norm = 0;
+        for (int i = 0; i < FACE_EMB_DIM; i++)
+            norm += (double)e[i] * e[i];
+        norm = sqrt(norm);
+        for (int i = 0; i < FACE_EMB_DIM; i++)
+            emb[i] = norm > 0 ? (float)(e[i] / norm) : 0;
+        rc = 0;
+    }
+    ort->ReleaseValue(out);
+    return rc;
+}
+
 void face_close(void)
 {
+    if (id_input)
+        ort->ReleaseValue(id_input);
+    if (id_session)
+        ort->ReleaseSession(id_session);
+    free(id_buf);
+    id_input = NULL;
+    id_session = NULL;
+    id_buf = NULL;
     if (!ort)
         return;
     if (timing && runs)

@@ -10,7 +10,7 @@
  *   tracker [-d /dev/video0] [-u 5] [-W 640] [-H 480] [-t seconds] [-P prio]
  *           [-i /dev/i2c1 | -i /dev/servo] [-a 0x49] [-k gain] [-s max_step_us] [-x] [-y]
  *           [-T threshold | -r red_min | -F face_model.onnx [-j threads] [-c min_score]]
- *           [-B] [-S stall_ms] [-o frames.csv]
+ *           [-B] [-R recog.onnx -D faces_dir [-m min_similarity] [-E name]] [-S stall_ms] [-o frames.csv]
  *   Without -i the servos are not driven (dry run); everything else still runs.
  *   Targets: the brightest spot (-T, default), a red object (-r), or a face (-F: UltraFace
  *   on ONNX Runtime, face_ort.c; -j inference threads, default 1 = in the camera thread).
@@ -21,10 +21,16 @@
  *   -B adds Nova's behaviour: a new face is greeted with two nods, and with nobody in view
  *   the head slowly looks around. -S (default 3000 ms): exit with status 3 when the camera
  *   stops delivering frames, so nova_start.sh can restart the camera service.
+ *   -R adds face recognition (SFace, face_ort.c) against the faces enrolled in -D: a new
+ *   face is greeted with the nod only if it is someone enrolled (cosine similarity >= -m,
+ *   averaged over 5 frames); a stranger is watched, not greeted. -E name enrols the face in
+ *   view: 30 frames are averaged into <faces_dir>/<name>.emb and the tracker exits. Run it
+ *   without -i so the head stays still.
  *
  * Copyright 2026 Chanseok Kang
  * SPDX-License-Identifier: Apache-2.0
  */
+#include <dirent.h>
 #include <errno.h>
 #include <math.h>
 #include <pthread.h>
@@ -74,6 +80,18 @@ static int behave;
 #define SCAN_RANGE_US 150
 static int64_t last_face_ns, nod_start_ns, idle_start_ns;
 static int idle;
+
+/* -R/-D/-m/-E: face recognition (needs -F). */
+static const char *id_model, *faces_dir, *enroll_name;
+static float id_min = 0.30f;
+#define MAX_FACES 16
+#define ID_FRAMES 5      /* embeddings averaged before deciding who it is */
+#define ENROLL_FRAMES 30 /* embeddings averaged into an enrolled face */
+static char known_name[MAX_FACES][64];
+static float known_emb[MAX_FACES][FACE_EMB_DIM];
+static int nknown;
+static float acc[FACE_EMB_DIM];
+static int acc_n, identifying;
 
 /* -S: if no camera frame arrives for this long, exit with status 3 so a supervisor can
  * restart the camera service (QNX's sometimes stops delivering frames). */
@@ -135,6 +153,96 @@ static double clamp(double v, double lo, double hi)
     return v < lo ? lo : v > hi ? hi : v;
 }
 
+static void unit(float *v)
+{
+    double n = 0;
+    for (int i = 0; i < FACE_EMB_DIM; i++)
+        n += (double)v[i] * v[i];
+    n = sqrt(n);
+    for (int i = 0; i < FACE_EMB_DIM; i++)
+        v[i] = n > 0 ? (float)(v[i] / n) : 0;
+}
+
+/* Add this frame's face embedding to acc; return the number accumulated, -1 on error. */
+static int accumulate(const struct frame *f)
+{
+#ifdef HAVE_ORT
+    float e[FACE_EMB_DIM];
+    if (face_embed(f, e) != 0)
+        return -1;
+    for (int i = 0; i < FACE_EMB_DIM; i++)
+        acc[i] += e[i];
+    return ++acc_n;
+#else
+    (void)f;
+    return -1;
+#endif
+}
+
+/* The enrolled face closest to acc (normalised), or -1 if none is at least id_min. */
+static int who(float *best_sim)
+{
+    unit(acc);
+    int best = -1;
+    *best_sim = -1;
+    for (int k = 0; k < nknown; k++) {
+        float d = 0;
+        for (int i = 0; i < FACE_EMB_DIM; i++)
+            d += acc[i] * known_emb[k][i];
+        if (d > *best_sim) {
+            *best_sim = d;
+            best = k;
+        }
+    }
+    return *best_sim >= id_min ? best : -1;
+}
+
+static void load_faces(void)
+{
+    DIR *d = opendir(faces_dir);
+    struct dirent *de;
+    while (d && (de = readdir(d)) && nknown < MAX_FACES) {
+        const size_t len = strlen(de->d_name);
+        if (len < 5 || strcmp(de->d_name + len - 4, ".emb") != 0 || len - 4 >= sizeof known_name[0])
+            continue;
+        char path[512];
+        snprintf(path, sizeof path, "%s/%s", faces_dir, de->d_name);
+        FILE *fp = fopen(path, "rb");
+        if (fp && fread(known_emb[nknown], sizeof(float), FACE_EMB_DIM, fp) == FACE_EMB_DIM) {
+            memcpy(known_name[nknown], de->d_name, len - 4);
+            known_name[nknown][len - 4] = '\0';
+            nknown++;
+        }
+        if (fp)
+            fclose(fp);
+    }
+    if (d)
+        closedir(d);
+}
+
+static void enroll(const struct frame *f, int found)
+{
+    if (!found || stop || accumulate(f) < ENROLL_FRAMES)
+        return;
+    unit(acc);
+    char path[512];
+    snprintf(path, sizeof path, "%s/%s.emb", faces_dir, enroll_name);
+    FILE *fp = fopen(path, "wb");
+    if (!fp || fwrite(acc, sizeof(float), FACE_EMB_DIM, fp) != FACE_EMB_DIM) {
+        perror(path);
+    } else {
+        float self = 0; /* how close the enrolled face is to the ones already known */
+        int k = who(&self);
+        printf("# enrolled %s from %d frames: %s", enroll_name, ENROLL_FRAMES, path);
+        if (k >= 0 && strcmp(known_name[k], enroll_name) != 0)
+            printf(" (warning: similar to %s, %.2f)", known_name[k], self);
+        printf("\n");
+    }
+    if (fp)
+        fclose(fp);
+    stop = 1;
+}
+
 static void on_frame(const struct frame *f, void *arg)
 {
     (void)arg;
@@ -161,11 +269,17 @@ static void on_frame(const struct frame *f, void *arg)
         t_first_ns = s->cb;
         printf("# first frame %.0f ms after start\n", (t_first_ns - t_start_ns) / 1e6);
         fflush(stdout);
+        /* The first servo command waits for the first frame: through servod, an earlier one
+         * would arm its watchdog while the camera is still starting (a spurious "head
+         * returning home" in the log, after every restart). */
+        servo_set_axis(AXIS_FACE, servo_axis(AXIS_FACE)->home_us); /* unused joint: hold it at home */
     }
     t_last_ns = s->cb;
 
     float cx = 0, cy = 0;
     int found = detect(f, &cx, &cy);
+    if (enroll_name)
+        enroll(f, found);
     s->det = now_ns();
 
     int nod_us = 0, nodding = 0;
@@ -176,8 +290,28 @@ static void on_frame(const struct frame *f, void *arg)
             last_face_ns = t;
         if (found && !nodding) {
             if (!last_face_ns || t - last_face_ns > GREET_AFTER_NS) {
-                nod_start_ns = t;
-                printf("# %.1f s: hello - new face, nodding\n", (t - t_start_ns) / 1e9);
+                if (id_model && !enroll_name) { /* find out who it is before greeting */
+                    identifying = 1;
+                    acc_n = 0;
+                    memset(acc, 0, sizeof acc);
+                } else {
+                    nod_start_ns = t;
+                    printf("# %.1f s: hello - new face, nodding\n", (t - t_start_ns) / 1e9);
+                    fflush(stdout);
+                }
+            }
+            if (identifying && accumulate(f) >= ID_FRAMES) {
+                float sim;
+                const int k = who(&sim);
+                identifying = 0;
+                if (k >= 0) {
+                    nod_start_ns = t;
+                    printf("# %.1f s: hello, %s (similarity %.2f) - nodding\n", (t - t_start_ns) / 1e9,
+                           known_name[k], sim);
+                } else {
+                    printf("# %.1f s: a face I do not know (best similarity %.2f)\n", (t - t_start_ns) / 1e9,
+                           sim);
+                }
                 fflush(stdout);
             }
             last_face_ns = t;
@@ -259,7 +393,7 @@ int main(int argc, char **argv)
     const char *cam_dev = NULL, *i2c_dev = NULL, *csv = NULL;
     int unit = 5, width = 640, height = 480, addr = 0x49, opt;
     double seconds = 30;
-    while ((opt = getopt(argc, argv, "d:u:W:H:t:P:i:a:k:s:xyT:r:F:j:c:BS:o:h")) != -1) {
+    while ((opt = getopt(argc, argv, "d:u:W:H:t:P:i:a:k:s:xyT:r:F:j:c:BR:D:m:E:S:o:h")) != -1) {
         switch (opt) {
         case 'd': cam_dev = optarg; break;
         case 'u': unit = atoi(optarg); break;
@@ -279,6 +413,10 @@ int main(int argc, char **argv)
         case 'j': face_threads = atoi(optarg) > 0 ? atoi(optarg) : 1; break;
         case 'c': face_min = (float)atof(optarg); break;
         case 'B': behave = 1; break;
+        case 'R': id_model = optarg; break;
+        case 'D': faces_dir = optarg; break;
+        case 'm': id_min = (float)atof(optarg); break;
+        case 'E': enroll_name = optarg; break;
         case 'S': stall_ms = atoi(optarg); break;
         case 'o': csv = optarg; break;
         default:
@@ -287,10 +425,15 @@ int main(int argc, char **argv)
                     "          [-i i2c_dev | /dev/servo] [-a addr: 0x49 CRICKIT HAT, 0x40 PCA9685] [-k gain]\n"
                     "          [-s max_step_us] [-x flip pan] [-y flip tilt]\n"
                     "          [-T luma_threshold | -r red_min | -F face_model.onnx [-j threads] [-c min_score]]\n"
-                    "          [-B greet faces, look around when alone] [-S stall_ms] [-o frames.csv]\n",
+                    "          [-B greet faces, look around when alone] [-S stall_ms] [-o frames.csv]\n"
+                    "          [-R recognition.onnx -D faces_dir [-m min_similarity] [-E enrol_name]]\n",
                     argv[0]);
             return 2;
         }
+    }
+    if (enroll_name && (!id_model || !face_model)) {
+        fprintf(stderr, "-E needs -F, -R and -D\n");
+        return 2;
     }
     t_start_ns = now_ns();
     log_ = calloc(MAX_FRAMES, sizeof *log_);
@@ -302,6 +445,15 @@ int main(int argc, char **argv)
 #ifdef HAVE_ORT
         if (face_open(face_model, face_threads) != 0)
             return 1;
+        if (id_model) {
+            if (!faces_dir) {
+                fprintf(stderr, "-R needs -D faces_dir\n");
+                return 2;
+            }
+            if (face_id_open(id_model) != 0)
+                return 1;
+            load_faces();
+        }
 #else
         fprintf(stderr, "this tracker was built without ONNX Runtime (see tools/fetch_onnxruntime.sh)\n");
         return 1;
@@ -309,15 +461,19 @@ int main(int argc, char **argv)
     }
     pan_us = servo_axis(AXIS_PAN)->home_us; /* start looking straight ahead */
     tilt_us = servo_axis(AXIS_TILT)->home_us;
-    servo_set_axis(AXIS_PAN, (int)pan_us);
-    servo_set_axis(AXIS_TILT, (int)tilt_us);
-    servo_set_axis(AXIS_FACE, servo_axis(AXIS_FACE)->home_us); /* unused joint: hold it at home */
     printf("# %s, servos: %s, prio %d, %.0f s, target: ", cam_describe(), i2c_dev ? i2c_dev : "dry run", prio,
            seconds);
     if (face_model) {
 #ifdef HAVE_ORT
         printf("face (%s, %s, %d thread%s, score >= %.2f)\n", face_model, face_describe(), face_threads,
                face_threads > 1 ? "s" : "", face_min);
+        if (id_model) {
+            printf("# recognition: %s, %d enrolled face%s", id_model, nknown, nknown == 1 ? "" : "s");
+            for (int k = 0; k < nknown; k++)
+                printf("%s%s", k ? ", " : " (", known_name[k]);
+            printf("%s, similarity >= %.2f%s\n", nknown ? ")" : "", id_min,
+                   enroll_name ? "; enrolling, keep your face in view" : "");
+        }
 #endif
     } else if (red_min > 0)
         printf("red (Cr - Cb >= %d)\n", red_min);
