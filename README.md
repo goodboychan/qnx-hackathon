@@ -141,7 +141,7 @@ Any pan/tilt head with hobby servos and a UVC camera works; [the codelab](docs/c
 | `models/ultraface/` | UltraFace RFB-320 face detector (ONNX) and its MIT licence |
 | `assets/logo/` | Logo, Devpost thumbnail, social preview, video end card |
 | `Makefile` | `make` for Linux, `make qnx` for QNX 8.0 aarch64le |
-| `tools/nova_start.sh`, `tools/nova.slm`, `tools/nova_tracker.sh` | Start the whole robot on QNX under its own SLM instance, which launches and monitors servod and the tracker |
+| `tools/nova_start.sh`, `tools/nova.slm`, `tools/nova_tracker.sh`, `tools/nova_autostart.sh`, `tools/nova_log.sh` | Start the whole robot on QNX under its own SLM instance, which launches and monitors servod and the tracker; start it at boot; follow its log |
 | `tools/demo_failover.sh` | Fault-isolation demo: crash the vision process, watch it recover |
 | `tools/camera_yuyv.sh`, `tools/servo_check.sh`, `tools/nod.sh` | Camera fix, servo bring-up check, a nod for video |
 | `tools/fetch_onnxruntime.sh`, `tools/install_tracker_linux.sh` | ONNX Runtime for both OSes; Linux install for the comparison |
