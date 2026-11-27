@@ -2,8 +2,8 @@
 # Fault-isolation demo on the QNX target: the vision process crashes, the servos stay safe,
 # and the vision process comes back on its own.
 #
-#   sudo /bin/sh demo_failover.sh [i2c_dev] [kill_after_s] [watchdog_ms]
-#   e.g. sudo sh demo_failover.sh /dev/i2c1 15 300      (omit i2c_dev or use "-" for a dry run)
+#   sudo /bin/sh demo_failover.sh [i2c_dev] [kill_after_s] [watchdog_ms] [face|red]
+#   e.g. sudo sh demo_failover.sh /dev/i2c1 15 300 face  (omit i2c_dev or use "-" for a dry run)
 #
 # 1. servod owns the servos and exposes /dev/servo/{pan,tilt}.
 # 2. tracker (camera -> detect -> write /dev/servo/*) runs under a respawn loop.
@@ -22,12 +22,14 @@ KILL_AFTER=${2:-15}
 WD_MS=${3:-300}
 
 ADDR=${ADDR:-0x49}   # 0x49 = CRICKIT HAT, 0x40 = PCA9685
-# tracker options: red target, gentle gain, at most 8 us per frame per servo
-TRACKER_OPTS=${TRACKER_OPTS:--k 80 -s 8 -r 120}
+TARGET=${4:-face}
+# tracker options: gentle gain, at most 8 us per frame per servo; a face or a red target
+if [ "$TARGET" = red ]; then TRACKER_OPTS="-k 80 -s 8 -r 120"
+else TRACKER_OPTS="-k 80 -s 8 -F ${MODEL:-/data/home/qnxuser/models/ultraface-rfb320.onnx}"; fi
 if [ "$I2C" = "-" ]; then SERVOD_ARGS=""; else SERVOD_ARGS="-i $I2C -a $ADDR"; fi
 ts() { date +%H:%M:%S; }
 
-$BIN/servod $SERVOD_ARGS -t "$WD_MS" -s 10 &
+$BIN/servod $SERVOD_ARGS -t "$WD_MS" -s 10 -A 1 &
 SERVOD=$!
 sleep 1
 echo "$(ts) servod pid $SERVOD"
