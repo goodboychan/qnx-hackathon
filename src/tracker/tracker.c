@@ -60,13 +60,13 @@ static double pan_us = 1500, tilt_us = 1500;
 static int64_t t_start_ns, t_first_ns;
 static volatile int64_t t_last_ns;
 
-/* -B: Nova's behaviour on top of tracking. A face that appears after a while without one
+/* -B: Nova's behaviour on top of tracking. A face that appears after 5 s without one
  * gets a greeting (two nods); with nobody in view the head slowly looks around. */
 static int behave;
-#define GREET_AFTER_NS 3000000000LL /* a face is "new" after 3 s without one */
-#define IDLE_AFTER_NS 4000000000LL  /* look around after 4 s without a face */
+#define GREET_AFTER_NS 5000000000LL /* a face is "new" after 5 s without one */
+#define IDLE_AFTER_NS 6000000000LL  /* look around after 6 s without a face */
 #define NOD_NS 1600000000LL         /* two nods */
-#define NOD_DEPTH_US 120
+#define NOD_DEPTH_US 80
 #define SCAN_PERIOD_S 12.0
 #define SCAN_RANGE_US 150
 static int64_t last_face_ns, nod_start_ns, idle_start_ns;
@@ -159,10 +159,13 @@ static void on_frame(const struct frame *f, void *arg)
     int found = detect(f, &cx, &cy);
     s->det = now_ns();
 
-    int nod_us = 0;
+    int nod_us = 0, nodding = 0;
     if (behave) {
         const int64_t t = s->cb;
-        if (found) {
+        nodding = nod_start_ns && t - nod_start_ns < NOD_NS;
+        if (nodding) /* the face may leave the frame while the head dips: it has not left */
+            last_face_ns = t;
+        if (found && !nodding) {
             if (!last_face_ns || t - last_face_ns > GREET_AFTER_NS) {
                 nod_start_ns = t;
                 printf("# %.1f s: hello - new face, nodding\n", (t - t_start_ns) / 1e9);
@@ -182,7 +185,7 @@ static void on_frame(const struct frame *f, void *arg)
             pan_us += clamp(want - pan_us, -3, 3); /* slow: about 90 us/s */
             tilt_us += clamp(tc->home_us - tilt_us, -3, 3);
         }
-        if (nod_start_ns && t - nod_start_ns < NOD_NS) /* |sin| over the window = two dips */
+        if (nodding) /* |sin| over the window = two dips */
             nod_us = -(int)(NOD_DEPTH_US * fabs(sin(M_PI * 2.0 * (double)(t - nod_start_ns) / NOD_NS)));
     }
 
@@ -191,7 +194,8 @@ static void on_frame(const struct frame *f, void *arg)
          * (cy > 0) -> turn it down. Each axis's dir says which pulse direction that is. */
         const struct axis_cfg *p = servo_axis(AXIS_PAN), *t = servo_axis(AXIS_TILT);
         pan_us = clamp(pan_us + p->dir * clamp(pan_sign * gain * cx, -max_step, max_step), p->min_us, p->max_us);
-        tilt_us = clamp(tilt_us - t->dir * clamp(tilt_sign * gain * cy, -max_step, max_step), t->min_us, t->max_us);
+        if (!nodding) /* the nod moves the face in the image; do not chase it */
+            tilt_us = clamp(tilt_us - t->dir * clamp(tilt_sign * gain * cy, -max_step, max_step), t->min_us, t->max_us);
     }
     servo_set_axis(AXIS_PAN, (int)pan_us);
     servo_set_axis(AXIS_TILT, (int)tilt_us + servo_axis(AXIS_TILT)->dir * nod_us); /* nod = look down */
