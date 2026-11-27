@@ -67,13 +67,23 @@ QNX 8.0 vs Linux (stock and PREEMPT_RT) on the same Pi 5 at a fixed 1.5 GHz: a 1
 
 QNX has the shortest and most repeatable worst case in every condition; Linux has the lower median under memory and IPC load. Details, percentiles and caveats: [results/2026-11-25-suite](results/2026-11-25-suite/).
 
+The whole robot loop (Nova's camera → UltraFace face detection on ONNX Runtime → servo command), 60 s × 3 runs per condition:
+
+| callback → servo, p50 / max (ms) | idle | memory 3 × 600 MB/s |
+| --- | --- | --- |
+| Linux stock | 23.2 / 34.4 (28.3 fps) | 30.2 / 33.6 (29.3 fps) |
+| Linux PREEMPT_RT | 23.3 / 26.2 (29.4 fps) | 32.1 / 35.9 (29.3 fps) |
+| QNX 8.0 | 27.1 / 29.8 (29.3 fps) | **79.6 / 99.4 (12.3 fps)** |
+
+Idle, all three keep up with the camera. Under memory load QNX's face detector slows 3×: on this Pi 5 QNX's DRAM write bandwidth is about half of Linux's, so the same load nearly fills the memory bus. Scheduling stays tight (above), but a throughput workload like inference feels the bandwidth. Nova's servo server moves the head with its own 50 Hz profile, so slower vision should mean a later reaction, not rougher motion. Details: [results/2026-11-27-nova](results/2026-11-27-nova/).
+
 ## Hardware
 
 | Part | Notes |
 | --- | --- |
 | Raspberry Pi 5 8 GB | Two microSD cards: QNX 8.0 QSTI and Raspberry Pi OS (swap to switch OS) |
-| USB webcam | Logitech C922 for now (camera unit 5 on QNX, `/dev/video0` on Linux); Nova's eye camera later |
-| Adafruit CRICKIT HAT + Nova's servos | Replaces Nova's Mini Mega and servo/power board. Port 1 face yaw (pan), port 4 face nod joint (tilt), port 3 neck lift (held); powered from its own 5 V DC jack, wired to the Pi with SDA, SCL and GND only. Servo map in [docs/06](docs/06-tracker.md). A PCA9685 also works (`-a 0x40`) |
+| USB camera | Nova's own eye camera (ARC International 05a3:9320, 640x480 YUYV): camera unit 5 on QNX after `tools/camera_yuyv.sh`, `/dev/video0` on Linux |
+| Adafruit CRICKIT HAT + Nova's servos | Replaces Nova's Mini Mega and servo/power board. Port 2 neck yaw (pan), port 4 face nod joint (tilt), port 3 neck lift (held upright), port 1 face yaw (held at home); powered from its own 5 V DC jack, wired to the Pi with SDA, SCL and GND only. Servo map in [docs/06](docs/06-tracker.md). A PCA9685 also works (`-a 0x40`) |
 | 5 V / 4 A USB-C supply | A 5 V / 3 A PD charger undervolted the board |
 
 ## Guides

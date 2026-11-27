@@ -2,7 +2,7 @@
 # One-time setup on the Linux SD card of the Pi, so tools/tracker_suite.sh can run tracker
 # at SCHED_FIFO priority the same way as on QNX. Run from the repository as root:
 #
-#   sudo sh tools/install_tracker_linux.sh
+#   sudo sh tools/install_tracker_linux.sh        (then reboot if it enabled I2C)
 #
 # - ONNX Runtime 1.24.4 (from tools/fetch_onnxruntime.sh) goes to /usr/local/lib, the Linux
 #   counterpart of `apk add onnxruntime` on QNX;
@@ -28,3 +28,11 @@ chmod 440 /etc/sudoers.d/nova-tracker
 visudo -cf /etc/sudoers.d/nova-tracker
 ldd /usr/local/sbin/tracker | grep onnxruntime
 echo "installed: /usr/local/sbin/tracker, /usr/local/lib/libonnxruntime.so.1, /usr/local/share/nova/ultraface-rfb320.onnx"
+
+# The CRICKIT HAT is on the header I2C bus (GPIO 2/3), which Raspberry Pi OS leaves off.
+CFG=/boot/firmware/config.txt
+if ! grep -q '^dtparam=i2c_arm=on' "$CFG"; then
+    sed -i 's/^#dtparam=i2c_arm=on/dtparam=i2c_arm=on/' "$CFG"
+    grep -q '^dtparam=i2c_arm=on' "$CFG" || printf '[all]\ndtparam=i2c_arm=on\n' >> "$CFG"
+    echo "enabled dtparam=i2c_arm=on in $CFG: reboot for /dev/i2c-1"
+fi

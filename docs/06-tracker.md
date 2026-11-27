@@ -177,3 +177,7 @@ The QNX onnxruntime package prints several hundred "Schema error ... already reg
 | capture → servo | 26038 | 27155 | 27764 | 29560 |
 
 The face stayed within 0.05 of the image centre horizontally and 0.025 vertically (medians; 90th percentile 0.14 for both). Tilt spent much of the run at its upper limit (1850 µs) because the face was above the head. Per-frame data: `results/2026-11-27-nova/qnx-face-40s.csv`.
+
+### QNX vs Linux on the robot
+
+`tools/tracker_suite.sh` runs the same loop (direct I2C, one inference thread, CPU 3, `SCHED_FIFO` 60) idle and with three cores copying memory at 600 MB/s, 60 s × 3 runs, on QNX 8.0, PREEMPT_RT and stock Linux. Idle, all three keep the camera's 29.4 fps (detector 26.0 ms on QNX, 22.1 ms on Linux). Under memory load QNX's detector takes 78.7 ms and the tracker falls to 12.3 fps, while Linux slows by 30 to 40% and keeps 29.3 fps: QNX's DRAM write bandwidth on this Pi 5 is about half of Linux's. Table, analysis and caveats: [results/2026-11-27-nova](../results/2026-11-27-nova/). Compare runs with `tools/tracker_compare.py`.
