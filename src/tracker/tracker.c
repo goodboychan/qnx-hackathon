@@ -38,7 +38,9 @@
 
 #include "tracker.h"
 
+#ifndef MAX_FRAMES
 #define MAX_FRAMES 100000
+#endif
 
 struct sample {
     int64_t cap, cb, det, servo; /* CLOCK_MONOTONIC ns */
@@ -47,7 +49,8 @@ struct sample {
 };
 
 static struct sample *log_;
-static int nframes;
+static int nframes;         /* frames recorded in log_ (at most MAX_FRAMES) */
+static long frames_total;   /* frames handled, recorded or not */
 static volatile int stop;
 static int prio = 0, threshold = 230, red_min = 0; /* red_min > 0: track a red target */
 static const char *face_model;                     /* -F: track a face with this model */
@@ -143,9 +146,15 @@ static void on_frame(const struct frame *f, void *arg)
             fprintf(stderr, "warning: SCHED_FIFO %d: %s\n", prio, strerror(rc));
         prio_set = 1;
     }
-    if (nframes >= MAX_FRAMES)
-        return;
-    struct sample *s = &log_[nframes];
+    /* Once the log is full, keep tracking and commanding the servos; only stop recording.
+     * (Returning here would also starve the stall watchdog and stop the head after
+     * MAX_FRAMES frames, about 57 minutes at 29.4 fps.) */
+    static struct sample scratch;
+    struct sample *s = nframes < MAX_FRAMES ? &log_[nframes] : &scratch;
+    if (nframes == MAX_FRAMES && frames_total == MAX_FRAMES) {
+        printf("# frame log full (%d frames): tracking continues, later frames are not recorded\n", MAX_FRAMES);
+        fflush(stdout);
+    }
     s->cap = f->t_capture_ns;
     s->cb = now_ns();
     if (!t_first_ns) {
@@ -204,7 +213,9 @@ static void on_frame(const struct frame *f, void *arg)
     s->cy = found ? cy : 0.0f / 0.0f;
     s->pan_us = (int)pan_us;
     s->tilt_us = (int)tilt_us;
-    nframes++;
+    if (nframes < MAX_FRAMES)
+        nframes++;
+    frames_total++;
 }
 
 static void *stall_watch(void *arg)
@@ -331,7 +342,9 @@ int main(int argc, char **argv)
     int n = nframes, found = 0;
     int64_t *v = malloc(sizeof(int64_t) * (size_t)(n > 0 ? n : 1));
     const double span = n > 1 ? (t_last_ns - t_first_ns) / 1e9 : 0;
-    printf("frames %d (%.1f fps over %.1f s)\n", n, span > 0 ? (n - 1) / span : 0.0, span);
+    printf("frames %ld (%.1f fps over %.1f s)\n", frames_total, span > 0 ? (frames_total - 1) / span : 0.0, span);
+    if (frames_total > n)
+        printf("# statistics below are over the first %d frames (the frame log size)\n", n);
     printf("%-22s %8s %8s %8s %8s %8s %8s   (microseconds)\n", "stage", "min", "avg", "p50", "p99", "p99.9", "max");
 #define STAGE(name, a, b)                                                                                              \
     do {                                                                                                               \
