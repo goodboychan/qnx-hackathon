@@ -239,10 +239,30 @@ static void *load_id(void *arg)
         return NULL;
     }
     load_faces();
-    printf("# recognition: %s, %d enrolled face%s", id_model, nknown, nknown == 1 ? "" : "s");
-    for (int k = 0; k < nknown; k++)
-        printf("%s%s", k ? ", " : " (", known_name[k]);
-    printf("%s, similarity >= %.2f%s\n", nknown ? ")" : "", id_min,
+    /* one entry per person, with the number of enrolled views: "chanseok (3 views)" */
+    int people = 0;
+    char who_list[MAX_FACES * 80] = "";
+    for (int k = 0; k < nknown; k++) {
+        int first = 1, views = 0;
+        for (int j = 0; j < nknown; j++) {
+            if (strcmp(known_name[j], known_name[k]) == 0) {
+                views++;
+                if (j < k)
+                    first = 0;
+            }
+        }
+        if (!first)
+            continue;
+        const size_t used = strlen(who_list);
+        if (views > 1)
+            snprintf(who_list + used, sizeof who_list - used, "%s%s (%d views)", people ? ", " : "", known_name[k],
+                     views);
+        else
+            snprintf(who_list + used, sizeof who_list - used, "%s%s", people ? ", " : "", known_name[k]);
+        people++;
+    }
+    printf("# recognition: %s, %d enrolled %s%s%s, similarity >= %.2f%s\n", id_model, people,
+           people == 1 ? "person" : "people", people ? ": " : "", who_list, id_min,
            enroll_name ? "; enrolling, keep your face in view" : "");
     fflush(stdout);
     __atomic_store_n(&id_ready, 1, __ATOMIC_RELEASE);
