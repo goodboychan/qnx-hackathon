@@ -22,7 +22,8 @@ flowchart LR
 ```
 
 - **It follows you.** The tracker finds faces in the eye camera's frames on the device and steers the neck and the face joint to keep you in the centre.
-- **It behaves like a product.** One command starts everything (`nova_start.sh`). It nods hello when a new face appears and slowly looks around when nobody is there.
+- **It knows who you are.** The kit was meant to recognise faces, and now it does: a second network (SFace) compares a new face with the enrolled ones, on the device. People it knows get a nod; strangers are watched, not greeted.
+- **It behaves like a product.** One command starts everything (`nova_start.sh`). It slowly looks around when nobody is there.
 - **It fails safe.** The tracker never touches the motors. It writes target positions to `/dev/servo`, which belongs to servod. When the tracker dies or stalls, servod notices the silence after 300 ms and brings the head home on its own smooth profile. QNX's System Launch and Monitor (SLM) restarts the tracker at once, and it sees its first frame about 0.5 s after it starts.
 - **Neither process holds root while the robot runs.** servod needs root only to register `/dev/servo` and open the I2C bus, then becomes an ordinary user and locks itself out of setuid; the tracker is started as an ordinary user.
 
@@ -39,7 +40,7 @@ Everything here builds with the QNX SDP 8.0 toolchain and runs on the Pi 5 under
 | Real-time scheduling without root | `on_frame()` in `src/tracker/tracker.c` (`pthread_setschedparam`, `SCHED_FIFO` 60); `on -C 3` | The camera callback, including face detection, runs at a fixed real-time priority on its own core |
 | QNX Sensor Framework camera API | `src/tracker/cam_qnx.c` (`camera_open`, `camera_start_viewfinder`, `frametimestamp`); `tools/camera_yuyv.sh` | USB camera frames with monotonic capture timestamps; the sensor service restarted with a YUYV configuration for a camera that offers MJPEG first |
 | BSP I2C resource manager | `i2c_write()` in `src/tracker/servo.c` (`devctl(DCMD_I2C_SEND)`) | Drives the CRICKIT HAT's seesaw servo outputs |
-| QNX open-source packages | `src/tracker/face_ort.c`; `tools/fetch_onnxruntime.sh` | ONNX Runtime 1.24.4 from the QNX package repository (`apk add onnxruntime`) runs the UltraFace face detector |
+| QNX open-source packages | `src/tracker/face_ort.c`; `tools/fetch_onnxruntime.sh` | ONNX Runtime 1.24.4 from the QNX package repository (`apk add onnxruntime`) runs the UltraFace face detector and the SFace face recognizer |
 | High-resolution timers, affinity, syspage | `src/rt_loop.c`: `main()` (`timer_create` + `TIMER_TOLERANCE`), `pin_to_cpu()` (`ThreadCtl(_NTO_TCTL_RUNMASK)`), `print_platform()` (`ClockPeriod`, `_syspage_ptr`) | The 1 kHz latency benchmark that compares QNX with Linux |
 | Memory APIs | `src/memwrite.c` (`mem_offset64`, `shm_ctl_special`, `posix_typed_mem_open`, `MAP_PHYS`) | Investigates why DRAM writes are slower on QNX on this board |
 | Target and host tools | `on`, `slay`, `pidin`, `hogs` on the Pi; `dumpifs` on the host | Benchmark orchestration; boot image analysis |
@@ -138,7 +139,7 @@ Any pan/tilt head with hobby servos and a UVC camera works; [the codelab](docs/c
 | `src/crickit.c` | CRICKIT HAT bring-up tool: board info, set or ramp one servo port, LED |
 | `src/rt_loop.c` | Periodic real-time loop latency benchmark (QNX 8.0 and Linux from one source) |
 | `src/memload.c`, `src/kernload.c`, `src/membench.c`, `src/memwrite.c`, `src/cpufreq.c` | Background loads and measurement helpers |
-| `models/ultraface/` | UltraFace RFB-320 face detector (ONNX) and its MIT licence |
+| `models/ultraface/`, `models/sface/` | UltraFace RFB-320 face detector and SFace face recognizer (ONNX), with their licences |
 | `assets/logo/` | Logo, Devpost thumbnail, social preview, video end card |
 | `Makefile` | `make` for Linux, `make qnx` for QNX 8.0 aarch64le |
 | `tools/nova_start.sh`, `tools/nova.slm`, `tools/nova_tracker.sh`, `tools/nova_autostart.sh`, `tools/nova_log.sh` | Start the whole robot on QNX under its own SLM instance, which launches and monitors servod and the tracker; start it at boot; follow its log |
@@ -154,6 +155,7 @@ Any pan/tilt head with hobby servos and a UVC camera works; [the codelab](docs/c
 ## Credits and license
 
 - Face detector: UltraFace RFB-320 from [Ultra-Light-Fast-Generic-Face-Detector-1MB](https://github.com/Linzaer/Ultra-Light-Fast-Generic-Face-Detector-1MB), MIT licence, in `models/ultraface/`.
+- Face recognizer: SFace from the [OpenCV Zoo](https://github.com/opencv/opencv_zoo/tree/main/models/face_recognition_sface), Apache 2.0, in `models/sface/`.
 - [ONNX Runtime](https://onnxruntime.ai) 1.24.4, MIT licence, fetched by `tools/fetch_onnxruntime.sh` and not committed.
 - Robot head: the Nova kit from cleoqode, hardware only.
 

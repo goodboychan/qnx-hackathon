@@ -182,3 +182,15 @@ The face stayed within 0.05 of the image centre horizontally and 0.025 verticall
 ### QNX vs Linux on the robot
 
 `tools/tracker_suite.sh` runs the same loop (direct I2C, one inference thread, CPU 3, `SCHED_FIFO` 60) idle and with three cores copying memory at 600 MB/s, 60 s × 3 runs, on QNX 8.0, PREEMPT_RT and stock Linux. Idle, all three keep the camera's 29.4 fps (detector 26.0 ms on QNX, 22.1 ms on Linux). Under memory load QNX's detector takes 78.7 ms and the tracker falls to 12.3 fps, while Linux slows by 30 to 40% and keeps 29.3 fps: QNX's DRAM write bandwidth on this Pi 5 is about half of Linux's. Table, analysis and caveats: [results/2026-11-27-nova](../results/2026-11-27-nova/). Compare runs with `tools/tracker_compare.py`.
+
+### Face recognition (SFace)
+
+The kit this head came from was meant to recognise faces; with `-R models/sface/sface-2021dec.onnx -D <faces_dir>` the tracker does. When a new face appears (no face for 5 s before), it embeds the face over 5 frames with SFace (OpenCV Zoo, Apache 2.0, `models/sface/`) on the same ONNX Runtime and compares it with the enrolled faces. Someone enrolled (cosine similarity at least `-m`, default 0.30) gets the greeting nod and is named in the log; otherwise it looks again, up to 3 windows of 5 frames, before calling the face a stranger, who is watched but not greeted.
+
+```bash
+# enrol: dry run (no -i), keep your face in view; run it 2 or 3 times facing a little left, right, up
+~/bin/tracker -u 5 -t 30 -F ~/models/ultraface-rfb320.onnx -R ~/models/sface-2021dec.onnx -D ~/models/faces -E chanseok
+# -> # enrolled chanseok from 30 frames: /data/home/qnxuser/models/faces/chanseok.emb (then chanseok.2.emb, ...)
+```
+
+`nova_tracker.sh` turns recognition on when the model and at least one enrolled face exist. The model loads in a background thread, so tracking starts without waiting for it (first frame 598 ms at start, 611 ms after a SIGKILL restart, against about 1.1 s when it loaded first). UltraFace gives no landmarks, so instead of SFace's usual five-point alignment the crop is a square around the face box with a 15% margin. On the robot, the enrolled owner scored 0.32 to 0.78; in an offline check, other people's faces scored at most 0.27. With recognition on, the tracker ran at 27.8 fps and face detection plus embedding took at most 28.3 ms per frame.
