@@ -4,6 +4,10 @@
 
 **A face-tracking robot head on QNX 8.0 and a Raspberry Pi 5, built so that a failing AI cannot make it move badly.** The vision and the motion run as separate QNX processes: kill the AI in the middle of a move and within 0.3 s the head turns back home, then tracking resumes on its own, with no reboot.
 
+![Replay at a quarter of real speed: the tracker is killed; 304 ms later servod reports the silence and turns the head home, SLM restarts the tracker, which sees its first frame 554 ms after it starts and greets the face again](assets/demo/crash-replay.gif)
+
+*The crash from the demo video, replayed at 1/4 speed. The four lines are the robot's own log for this run.*
+
 The head came as a kit whose maker has since disappeared, along with the tutorials it promised. We replaced its Arduino Mega with a Raspberry Pi 5 running QNX 8.0 and an Adafruit CRICKIT HAT, and wrote everything that runs on it from scratch, including [the tutorial it never got](docs/codelab.md).
 
 - **Demo video (under 3 minutes):** *link added at submission*
@@ -141,6 +145,7 @@ Any pan/tilt head with hobby servos and a UVC camera works; [the codelab](docs/c
 | `src/memload.c`, `src/kernload.c`, `src/membench.c`, `src/memwrite.c`, `src/cpufreq.c` | Background loads and measurement helpers |
 | `models/ultraface/`, `models/sface/` | UltraFace RFB-320 face detector and SFace face recognizer (ONNX), with their licences |
 | `assets/logo/` | Logo, Devpost thumbnail, social preview, video end card |
+| `assets/demo/` | The crash replay from the demo video, as a GIF for this page |
 | `Makefile` | `make` for Linux, `make qnx` for QNX 8.0 aarch64le |
 | `tools/nova_start.sh`, `tools/nova.slm`, `tools/nova_tracker.sh`, `tools/nova_autostart.sh`, `tools/nova_log.sh` | Start the whole robot on QNX under its own SLM instance, which launches and monitors servod and the tracker; start it at boot; follow its log |
 | `tools/demo_failover.sh` | Fault-isolation demo: crash the vision process, watch it recover |
