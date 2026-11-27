@@ -197,11 +197,11 @@ sudo /bin/sh ~/bin/camera_yuyv.sh
 
 ## Step 7. Close the loop through servod (15 min)
 
-Start the servo server. It needs root once, to register its paths under `/dev`:
+Start the servo server. It needs root only to register its paths under `/dev` and open the I2C bus; `-U` then makes it an ordinary user for good:
 
 ```bash
-sudo ~/bin/servod -i /dev/i2c1 -a 0x49 -t 300 -s 10 -A 1 &
-# servod: /dev/servo/{pan,tilt,face} ready (/dev/i2c1, watchdog 300 ms, max 10 us/frame, accel 1.0)
+sudo ~/bin/servod -i /dev/i2c1 -a 0x49 -t 300 -s 10 -A 1 -U qnxuser &
+# servod: /dev/servo/{pan,tilt,face} ready (/dev/i2c1, watchdog 300 ms, max 10 us/frame, accel 1.0, uid 1000)
 ```
 
 The servos are now files. Try them from the shell:

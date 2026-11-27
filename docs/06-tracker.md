@@ -89,7 +89,8 @@ servod enforces the safety rules itself instead of trusting clients:
 
 - every target is clamped to the axis limits in the table above;
 - a 50 Hz motion thread moves each servo toward its target by at most `-s` µs per 20 ms frame, so every move is a ramp;
-- when no command arrives for `-t` ms, both axes ramp back home (head looking straight ahead).
+- when no command arrives for `-t` ms, both axes ramp back home (head looking straight ahead);
+- least privilege: root is needed only to register `/dev/servo` (`PROCMGR_AID_PATHSPACE`) and open the I2C bus. With `-U qnxuser` servod then becomes that user and locks itself out of setuid (`procmgr_ability()`, `drop_privileges()`), and `nova_start.sh` and `demo_failover.sh` start the tracker as that user with `on -u`, so neither process holds root while the robot runs.
 
 `tracker` also limits itself to `-s` µs per frame (default 20) when it drives the servos directly.
 

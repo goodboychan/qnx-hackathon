@@ -17,13 +17,17 @@
  *    ramp back to their home pose (head looking straight ahead). A crashed or hung vision
  *    process therefore leaves the head in a safe pose instead of wherever it last pointed.
  *
- *   servod [-i /dev/i2c1] [-a 0x49] [-t timeout_ms] [-s max_us_per_frame] [-A accel] [-v]
+ *   servod [-i /dev/i2c1] [-a 0x49] [-t timeout_ms] [-s max_us_per_frame] [-A accel] [-U user] [-v]
  *   Without -i it runs as a dry run (no I2C), which is enough to test clients.
+ *   Start it as root: registering /dev/servo needs PROCMGR_AID_PATHSPACE. With -U it then
+ *   becomes that user and locks itself out of setuid (least privilege, drop_privileges()).
  *
  * Copyright 2026 Chanseok Kang
  * SPDX-License-Identifier: Apache-2.0
  */
 #include <errno.h>
+#include <grp.h>
+#include <pwd.h>
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdio.h>
@@ -35,6 +39,7 @@
 #include <sys/iofunc.h>
 #include <sys/dispatch.h>
 #include <sys/neutrino.h>
+#include <sys/procmgr.h>
 
 #include "../tracker/tracker.h"
 
@@ -156,7 +161,11 @@ static void step_axis(struct servo_attr *s)
     }
     const int us = (int)(s->pos + (s->pos >= 0 ? 0.5 : -0.5));
     if (us != atomic_load(&s->pulse_us)) {
-        servo_set_axis(s->axis, us);
+        static int last_err;
+        int err = servo_set_axis(s->axis, us);
+        if (err && err != last_err) /* report each new failure once, not 50 times a second */
+            fprintf(stderr, "servod: %s: servo write failed: %s\n", s->cfg->name, strerror(err));
+        last_err = err;
         atomic_store(&s->pulse_us, us);
     }
 }
@@ -193,22 +202,56 @@ int64_t now_ns(void)
     return (int64_t)ts.tv_sec * 1000000000LL + ts.tv_nsec;
 }
 
+/* Least privilege: root is needed only to register /dev/servo (PROCMGR_AID_PATHSPACE) and to
+ * open the I2C bus. After that servod runs as an ordinary user and locks itself out of
+ * setuid, so a bug in it, or a client that subverts it, cannot reach anything beyond the
+ * servos it already holds. "who" is a user name or uid[:gid]. */
+static void drop_privileges(const char *who)
+{
+    uid_t uid;
+    gid_t gid;
+    char *end;
+    unsigned long n = strtoul(who, &end, 10);
+    if (end != who && (*end == '\0' || *end == ':')) {
+        uid = (uid_t)n;
+        gid = *end == ':' ? (gid_t)strtoul(end + 1, NULL, 10) : (gid_t)n;
+    } else {
+        struct passwd *pw = getpwnam(who);
+        if (!pw) {
+            fprintf(stderr, "servod: no user %s\n", who);
+            exit(1);
+        }
+        uid = pw->pw_uid;
+        gid = pw->pw_gid;
+    }
+    if (setgroups(0, NULL) == -1 || setgid(gid) == -1 || setuid(uid) == -1) {
+        perror("servod: dropping root");
+        exit(1);
+    }
+    int rc = procmgr_ability(0, PROCMGR_ADN_NONROOT | PROCMGR_AOP_DENY | PROCMGR_AOP_LOCK | PROCMGR_AID_SETUID,
+                             PROCMGR_ADN_NONROOT | PROCMGR_AOP_DENY | PROCMGR_AOP_LOCK | PROCMGR_AID_SPAWN_SETUID,
+                             PROCMGR_AID_EOL);
+    if (rc != EOK)
+        fprintf(stderr, "servod: warning: locking setuid: %s\n", strerror(rc));
+}
+
 int main(int argc, char **argv)
 {
-    const char *i2c_dev = NULL;
+    const char *i2c_dev = NULL, *run_as = NULL;
     int addr = 0x49, opt;
-    while ((opt = getopt(argc, argv, "i:a:t:s:A:v")) != -1) {
+    while ((opt = getopt(argc, argv, "i:a:t:s:A:U:v")) != -1) {
         switch (opt) {
         case 'i': i2c_dev = optarg; break;
         case 'a': addr = (int)strtol(optarg, NULL, 0); break;
         case 't': timeout_ms = atoi(optarg); break;
         case 's': slew_us = atoi(optarg) > 0 ? atoi(optarg) : 1; break;
         case 'A': accel_us = atof(optarg) > 0 ? atof(optarg) : 0.1; break;
+        case 'U': run_as = optarg; break;
         case 'v': verbose = 1; break;
         default:
             fprintf(stderr,
                     "usage: %s [-i /dev/i2cN] [-a addr: 0x49 CRICKIT HAT, 0x40 PCA9685] [-t timeout_ms]\n"
-                    "          [-s max_us_per_20ms_frame] [-A accel_us_per_frame_per_frame] [-v]\n",
+                    "          [-s max_us_per_20ms_frame] [-A accel_us_per_frame_per_frame] [-U user|uid[:gid]] [-v]\n",
                     argv[0]);
             return 2;
         }
@@ -247,6 +290,9 @@ int main(int argc, char **argv)
         }
     }
 
+    if (run_as)
+        drop_privileges(run_as);
+
     pthread_t mt;
     pthread_create(&mt, NULL, motion, NULL);
 
@@ -267,8 +313,8 @@ int main(int argc, char **argv)
         perror("thread_pool_create");
         return 1;
     }
-    printf("servod: /dev/servo/{pan,tilt,face} ready (%s, watchdog %d ms, max %d us/frame, accel %.1f)\n",
-           i2c_dev ? i2c_dev : "dry run", timeout_ms, slew_us, accel_us);
+    printf("servod: /dev/servo/{pan,tilt,face} ready (%s, watchdog %d ms, max %d us/frame, accel %.1f, uid %d)\n",
+           i2c_dev ? i2c_dev : "dry run", timeout_ms, slew_us, accel_us, (int)getuid());
     fflush(stdout);
     thread_pool_start(tp); /* does not return */
     return 0;
