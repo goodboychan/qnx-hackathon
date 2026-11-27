@@ -24,10 +24,13 @@ if [ "$OS" = qnx ]; then
     BIN='~/bin'; PIN='on -C'
     TRK="on -C 3 ~/bin/tracker -u 5 -F ~/models/ultraface-rfb320.onnx -i /dev/i2c1"
     THERM='printf "temp=%s\n" $(cat /dev/thermal)'
+    # a fresh camera service per run: QNX's sometimes stops delivering frames after a while
+    PREP='sudo -n /bin/sh /data/home/qnxuser/bin/camera_yuyv.sh > /dev/null 2>&1'
 else
     BIN='~/qnx-hackathon/build/linux'; PIN='taskset -c'
     TRK="taskset -c 3 sudo -n /usr/local/sbin/tracker -d /dev/video0 -F /usr/local/share/nova/ultraface-rfb320.onnx -i /dev/i2c-1"
     THERM='vcgencmd measure_temp; vcgencmd get_throttled'
+    PREP=true
 fi
 OPTS="-W 640 -H 480 -t $SECS -P 60 -j 1 -a 0x49 -s 8"
 
@@ -36,7 +39,7 @@ run() { # cond rep
     if [ "$cond" = memload ]; then
         load="for c in 0 1 2; do $PIN \$c $BIN/memload -m 64 -d $LOADSECS -r 600 > /tmp/load_\$c.log 2>&1 & done"
     fi
-    $SSH "mkdir -p ~/results/tracker; rm -f /tmp/load_*.log; $THERM | tr '\n' ' '; echo; $load
+    $SSH "mkdir -p ~/results/tracker; rm -f /tmp/load_*.log; $PREP; $THERM | tr '\n' ' '; echo; $load
           sleep 1; $TRK $OPTS -o $csv 2>/dev/null | grep -E '^(frames|capture|callback|detected|frame interval|target)' |
               sed 's/^/RESULT $TAG $cond r$rep | /'
           wait; $THERM | tr '\n' ' '; echo"
