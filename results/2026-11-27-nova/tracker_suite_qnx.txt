@@ -1,0 +1,44 @@
+temp=50.47 
+RESULT qnx idle r1 | frames 1752 (29.4 fps over 59.6 s)
+RESULT qnx idle r1 | capture -> callback      1027.9   1072.6   1055.1   1161.1   1261.6   1437.1
+RESULT qnx idle r1 | callback -> detected    24871.7  25191.9  25165.2  25963.6  26494.6  28266.3
+RESULT qnx idle r1 | detected -> servo        1143.9   1165.5   1155.2   1304.9   1416.8   1608.1
+RESULT qnx idle r1 | capture -> servo        27065.9  27430.1  27405.1  28163.6  28688.2  30593.0
+RESULT qnx idle r1 | frame interval          31876.0  34032.3  35877.0  36062.0  36101.0  36131.0
+RESULT qnx idle r1 | target found in 1748 of 1752 frames
+temp=50.47 
+temp=51.57 
+RESULT qnx memload r1 | frames 739 (12.5 fps over 59.2 s)
+RESULT qnx memload r1 | capture -> callback      5558.8  23166.5  23030.7  43827.9  46094.5  46286.1
+RESULT qnx memload r1 | callback -> detected    70163.4  77477.3  76278.9  89098.3  91203.2  91939.3
+RESULT qnx memload r1 | detected -> servo        1230.8   2041.8   1457.9   6457.4   9717.1   9788.5
+RESULT qnx memload r1 | capture -> servo        81056.8 102685.6 102971.3 124853.9 129582.7 134874.2
+RESULT qnx memload r1 | frame interval          59887.0  80239.4  70143.0 108012.0 110131.0 110711.0
+RESULT qnx memload r1 | target found in 739 of 739 frames
+temp=51.02 
+temp=51.02 
+RESULT qnx idle r2 | frames 1754 (29.4 fps over 59.7 s)
+RESULT qnx idle r2 | capture -> callback      1026.9   1069.6   1053.3   1159.2   1261.2   1398.9
+RESULT qnx idle r2 | callback -> detected    24924.9  25260.9  25234.2  25706.7  26730.0  28202.3
+RESULT qnx idle r2 | detected -> servo        1145.9   1167.7   1156.1   1324.8   1419.2   1497.3
+RESULT qnx idle r2 | capture -> servo        27126.5  27498.2  27472.9  27977.2  28933.5  30525.8
+RESULT qnx idle r2 | frame interval          31823.0  34032.3  35866.0  36055.0  36083.0  36195.0
+RESULT qnx idle r2 | target found in 1754 of 1754 frames
+temp=51.02 
+temp=50.47 
+RESULT qnx memload r2 | frames 734 (12.4 fps over 59.3 s)
+RESULT qnx memload r2 | capture -> callback      5322.3  22794.4  22113.2  43775.7  46444.9  49009.5
+RESULT qnx memload r2 | callback -> detected    71846.1  78233.6  77048.0  89876.9  92158.0  94081.4
+RESULT qnx memload r2 | detected -> servo        1229.8   1943.3   1404.9   5771.2   8714.5   9200.9
+RESULT qnx memload r2 | capture -> servo        81460.9 102971.3 103435.6 126892.6 137884.5 141860.8
+RESULT qnx memload r2 | frame interval          59748.0  80886.0  70901.0 107810.0 108277.0 109228.0
+RESULT qnx memload r2 | target found in 734 of 734 frames
+temp=51.57 
+temp=52.12 
+RESULT qnx idle r3 | frames 0 (0.0 fps over 0.0 s)
+RESULT qnx idle r3 | target found in 0 of 0 frames
+temp=49.37 
+temp=49.92 
+RESULT qnx memload r3 | frames 0 (0.0 fps over 0.0 s)
+RESULT qnx memload r3 | target found in 0 of 0 frames
+temp=49.92 

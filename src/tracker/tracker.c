@@ -10,7 +10,7 @@
  *   tracker [-d /dev/video0] [-u 5] [-W 640] [-H 480] [-t seconds] [-P prio]
  *           [-i /dev/i2c1 | -i /dev/servo] [-a 0x49] [-k gain] [-s max_step_us] [-x] [-y]
  *           [-T threshold | -r red_min | -F face_model.onnx [-j threads] [-c min_score]]
- *           [-o frames.csv]
+ *           [-B] [-S stall_ms] [-o frames.csv]
  *   Without -i the servos are not driven (dry run); everything else still runs.
  *   Targets: the brightest spot (-T, default), a red object (-r), or a face (-F: UltraFace
  *   on ONNX Runtime, face_ort.c; -j inference threads, default 1 = in the camera thread).
@@ -18,11 +18,15 @@
  *   the head. -x / -y flip the pan / tilt direction if the camera is mounted differently.
  *   On Nova, pan is the neck yaw and tilt the face nod joint (see servo.c); the face yaw
  *   does not turn the camera and is held still.
+ *   -B adds Nova's behaviour: a new face is greeted with two nods, and with nobody in view
+ *   the head slowly looks around. -S (default 3000 ms): exit with status 3 when the camera
+ *   stops delivering frames, so nova_start.sh can restart the camera service.
  *
  * Copyright 2026 Chanseok Kang
  * SPDX-License-Identifier: Apache-2.0
  */
 #include <errno.h>
+#include <math.h>
 #include <pthread.h>
 #include <sched.h>
 #include <signal.h>
@@ -53,7 +57,24 @@ static double gain = 80.0; /* servo us per unit of normalized error and frame (N
 static double max_step = 20; /* servo microseconds per frame */
 static int pan_sign = 1, tilt_sign = 1;
 static double pan_us = 1500, tilt_us = 1500;
-static int64_t t_start_ns, t_first_ns, t_last_ns;
+static int64_t t_start_ns, t_first_ns;
+static volatile int64_t t_last_ns;
+
+/* -B: Nova's behaviour on top of tracking. A face that appears after a while without one
+ * gets a greeting (two nods); with nobody in view the head slowly looks around. */
+static int behave;
+#define GREET_AFTER_NS 3000000000LL /* a face is "new" after 3 s without one */
+#define IDLE_AFTER_NS 4000000000LL  /* look around after 4 s without a face */
+#define NOD_NS 1600000000LL         /* two nods */
+#define NOD_DEPTH_US 120
+#define SCAN_PERIOD_S 12.0
+#define SCAN_RANGE_US 150
+static int64_t last_face_ns, nod_start_ns, idle_start_ns;
+static int idle;
+
+/* -S: if no camera frame arrives for this long, exit with status 3 so a supervisor can
+ * restart the camera service (QNX's sometimes stops delivering frames). */
+static int stall_ms = 3000;
 
 int64_t now_ns(void)
 {
@@ -138,6 +159,33 @@ static void on_frame(const struct frame *f, void *arg)
     int found = detect(f, &cx, &cy);
     s->det = now_ns();
 
+    int nod_us = 0;
+    if (behave) {
+        const int64_t t = s->cb;
+        if (found) {
+            if (!last_face_ns || t - last_face_ns > GREET_AFTER_NS) {
+                nod_start_ns = t;
+                printf("# %.1f s: hello - new face, nodding\n", (t - t_start_ns) / 1e9);
+                fflush(stdout);
+            }
+            last_face_ns = t;
+            idle = 0;
+        } else if (t - (last_face_ns ? last_face_ns : t_first_ns) > IDLE_AFTER_NS) {
+            const struct axis_cfg *p = servo_axis(AXIS_PAN), *tc = servo_axis(AXIS_TILT);
+            if (!idle) {
+                idle = 1;
+                idle_start_ns = t;
+                printf("# %.1f s: nobody in view, looking around\n", (t - t_start_ns) / 1e9);
+                fflush(stdout);
+            }
+            const double want = p->home_us + SCAN_RANGE_US * sin((t - idle_start_ns) / 1e9 * 2 * M_PI / SCAN_PERIOD_S);
+            pan_us += clamp(want - pan_us, -3, 3); /* slow: about 90 us/s */
+            tilt_us += clamp(tc->home_us - tilt_us, -3, 3);
+        }
+        if (nod_start_ns && t - nod_start_ns < NOD_NS) /* |sin| over the window = two dips */
+            nod_us = -(int)(NOD_DEPTH_US * fabs(sin(M_PI * 2.0 * (double)(t - nod_start_ns) / NOD_NS)));
+    }
+
     if (found) { /* proportional step toward the target (camera moves with the head) */
         /* target right of centre (cx > 0) -> turn the camera right; target below centre
          * (cy > 0) -> turn it down. Each axis's dir says which pulse direction that is. */
@@ -146,13 +194,29 @@ static void on_frame(const struct frame *f, void *arg)
         tilt_us = clamp(tilt_us - t->dir * clamp(tilt_sign * gain * cy, -max_step, max_step), t->min_us, t->max_us);
     }
     servo_set_axis(AXIS_PAN, (int)pan_us);
-    servo_set_axis(AXIS_TILT, (int)tilt_us);
+    servo_set_axis(AXIS_TILT, (int)tilt_us + servo_axis(AXIS_TILT)->dir * nod_us); /* nod = look down */
     s->servo = now_ns();
     s->cx = found ? cx : 0.0f / 0.0f;
     s->cy = found ? cy : 0.0f / 0.0f;
     s->pan_us = (int)pan_us;
     s->tilt_us = (int)tilt_us;
     nframes++;
+}
+
+static void *stall_watch(void *arg)
+{
+    (void)arg;
+    while (!stop) {
+        usleep(200000);
+        const int64_t last = t_last_ns ? t_last_ns : t_start_ns;
+        const int64_t limit = (int64_t)(t_last_ns ? stall_ms : stall_ms + 5000) * 1000000LL; /* allow start-up */
+        if (!stop && now_ns() - last > limit) {
+            fprintf(stderr, "tracker: no camera frame for %lld ms, exiting with status 3\n",
+                    (long long)((now_ns() - last) / 1000000));
+            _exit(3);
+        }
+    }
+    return NULL;
 }
 
 static int cmp_i64(const void *a, const void *b)
@@ -180,7 +244,7 @@ int main(int argc, char **argv)
     const char *cam_dev = NULL, *i2c_dev = NULL, *csv = NULL;
     int unit = 5, width = 640, height = 480, addr = 0x49, opt;
     double seconds = 30;
-    while ((opt = getopt(argc, argv, "d:u:W:H:t:P:i:a:k:s:xyT:r:F:j:c:o:h")) != -1) {
+    while ((opt = getopt(argc, argv, "d:u:W:H:t:P:i:a:k:s:xyT:r:F:j:c:BS:o:h")) != -1) {
         switch (opt) {
         case 'd': cam_dev = optarg; break;
         case 'u': unit = atoi(optarg); break;
@@ -199,6 +263,8 @@ int main(int argc, char **argv)
         case 'F': face_model = optarg; break;
         case 'j': face_threads = atoi(optarg) > 0 ? atoi(optarg) : 1; break;
         case 'c': face_min = (float)atof(optarg); break;
+        case 'B': behave = 1; break;
+        case 'S': stall_ms = atoi(optarg); break;
         case 'o': csv = optarg; break;
         default:
             fprintf(stderr,
@@ -206,7 +272,7 @@ int main(int argc, char **argv)
                     "          [-i i2c_dev | /dev/servo] [-a addr: 0x49 CRICKIT HAT, 0x40 PCA9685] [-k gain]\n"
                     "          [-s max_step_us] [-x flip pan] [-y flip tilt]\n"
                     "          [-T luma_threshold | -r red_min | -F face_model.onnx [-j threads] [-c min_score]]\n"
-                    "          [-o frames.csv]\n",
+                    "          [-B greet faces, look around when alone] [-S stall_ms] [-o frames.csv]\n",
                     argv[0]);
             return 2;
         }
@@ -247,6 +313,9 @@ int main(int argc, char **argv)
     signal(SIGTERM, on_signal);
     signal(SIGALRM, on_signal);
     alarm((unsigned)seconds);
+    pthread_t sw;
+    if (stall_ms > 0)
+        pthread_create(&sw, NULL, stall_watch, NULL);
     cam_run(on_frame, NULL, &stop);
     cam_close();
     servo_close();

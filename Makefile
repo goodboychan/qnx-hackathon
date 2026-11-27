@@ -46,11 +46,11 @@ qnx: build/qnx/tracker
 
 build/linux/tracker: $(TRACKER_COMMON) src/tracker/cam_v4l2.c src/tracker/face_ort.c src/tracker/tracker.h
 	@mkdir -p $(dir $@)
-	$(CC) $(CFLAGS) -o $@ $(TRACKER_COMMON) src/tracker/cam_v4l2.c $(LINUX_FACE) -lpthread
+	$(CC) $(CFLAGS) -o $@ $(TRACKER_COMMON) src/tracker/cam_v4l2.c $(LINUX_FACE) -lpthread -lm
 
 build/qnx/tracker: $(TRACKER_COMMON) src/tracker/cam_qnx.c src/tracker/face_ort.c src/tracker/tracker.h
 	@mkdir -p $(dir $@)
-	qcc -Vgcc_ntoaarch64le $(CFLAGS) -o $@ $(TRACKER_COMMON) src/tracker/cam_qnx.c $(QNX_FACE) -lcamapi
+	qcc -Vgcc_ntoaarch64le $(CFLAGS) -o $@ $(TRACKER_COMMON) src/tracker/cam_qnx.c $(QNX_FACE) -lcamapi -lm
 
 qnx: build/qnx/servod
 build/qnx/servod: src/servod/servod.c src/tracker/servo.c src/tracker/tracker.h

@@ -34,6 +34,14 @@ static float *in_buf;
 static int in_w, in_h;
 static char *in_name, *out_name[2]; /* out_name[0] = scores, out_name[1] = boxes */
 
+/* TRACKER_ORT_TIMING=1: time the steps of face_detect() and print them at the end.
+ * TRACKER_COPY_FRAME=1: copy the camera frame into ordinary memory before reading it. */
+static int timing, copy_frame;
+static int64_t t_pre, t_inf, t_copy, max_pre, max_inf, max_copy;
+static long runs;
+static uint8_t *copy_buf;
+static size_t copy_len;
+
 /* The QNX onnxruntime package prints hundreds of harmless "Schema error ... already
  * registered" lines (its libonnx registers the operator schemas twice) while the
  * environment and session are created. Hide stderr for those two calls; errors still come
@@ -71,6 +79,8 @@ static int ok(OrtStatus *st)
 
 int face_open(const char *model, int threads)
 {
+    timing = getenv("TRACKER_ORT_TIMING") != NULL;
+    copy_frame = getenv("TRACKER_COPY_FRAME") != NULL;
     const OrtApiBase *base = OrtGetApiBase();
     ort = base ? base->GetApi(ORT_API_VERSION) : NULL;
     if (!ort) {
@@ -187,14 +197,57 @@ static float iou(const float *a, const float *b)
     return ua > 0 ? inter / ua : 0;
 }
 
+/* Copy the frame (luma and chroma) with memcpy, i.e. long sequential bursts. */
+static const struct frame *copied(const struct frame *f, struct frame *g)
+{
+    const size_t ylen = (size_t)f->height * f->stride;
+    const int nv12 = f->uv_yshift == 1;
+    const size_t clen = nv12 ? (size_t)(f->height >> 1) * f->uv_stride : 0;
+    if (copy_len < ylen + clen) {
+        free(copy_buf);
+        copy_buf = malloc(ylen + clen);
+        copy_len = copy_buf ? ylen + clen : 0;
+        if (!copy_buf)
+            return f;
+    }
+    *g = *f;
+    memcpy(copy_buf, f->y, ylen);
+    g->y = copy_buf;
+    if (nv12) { /* NV12: interleaved CbCr plane */
+        memcpy(copy_buf + ylen, f->u, clen);
+        g->u = copy_buf + ylen;
+        g->v = g->u + 1;
+    } else { /* packed YUYV: chroma lives in the same rows */
+        g->u = copy_buf + (f->u - f->y);
+        g->v = copy_buf + (f->v - f->y);
+    }
+    return g;
+}
+
 int face_detect(const struct frame *f, float min_score, float *cx, float *cy, float *score)
 {
+    struct frame g;
+    const int64_t t0 = now_ns();
+    if (copy_frame)
+        f = copied(f, &g);
+    const int64_t t1 = now_ns();
     preprocess(f);
+    const int64_t t2 = now_ns();
     OrtValue *out[2] = { NULL, NULL };
     const char *in_names[1] = { in_name };
     const char *out_names[2] = { out_name[0], out_name[1] };
     if (!ok(ort->Run(session, NULL, in_names, (const OrtValue *const *)&input, 1, out_names, 2, out)))
         return -1;
+    if (timing) {
+        const int64_t t3 = now_ns();
+        t_copy += t1 - t0;
+        t_pre += t2 - t1;
+        t_inf += t3 - t2;
+        max_copy = t1 - t0 > max_copy ? t1 - t0 : max_copy;
+        max_pre = t2 - t1 > max_pre ? t2 - t1 : max_pre;
+        max_inf = t3 - t2 > max_inf ? t3 - t2 : max_inf;
+        runs++;
+    }
 
     float *scores, *boxes;
     OrtTensorTypeAndShapeInfo *info;
@@ -237,6 +290,10 @@ void face_close(void)
 {
     if (!ort)
         return;
+    if (timing && runs)
+        printf("face_detect steps (ms, avg/max over %ld): copy %.2f/%.2f  preprocess %.2f/%.2f  inference %.2f/%.2f\n",
+               runs, t_copy / 1e6 / runs, max_copy / 1e6, t_pre / 1e6 / runs, max_pre / 1e6, t_inf / 1e6 / runs,
+               max_inf / 1e6);
     if (input)
         ort->ReleaseValue(input);
     if (meminfo)
