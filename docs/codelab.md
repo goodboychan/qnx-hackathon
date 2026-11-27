@@ -248,7 +248,7 @@ sudo /bin/sh ~/bin/demo_failover.sh /dev/i2c1 15 300 face
 ```bash
 sudo slay servod tracker 2>/dev/null
 sudo /bin/sh ~/bin/nova_start.sh            # Ctrl-C to stop, or `touch /tmp/nova.stop`
-tail -f /tmp/nova.log                       # from another shell
+sh ~/bin/nova_log.sh                        # from another shell: the log, live
 ```
 
 **Checkpoint:** walk into view and the head nods hello; step away and it starts looking around. Kill the tracker again: the log shows `slm: Component 'tracker' ... terminated unexpectedly` and the restart. `sudo slmctl -n /dev/slm-nova "listall -v"` lists the components and their state.
