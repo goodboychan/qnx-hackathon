@@ -22,7 +22,7 @@ The whole robot loop on the same Raspberry Pi 5, on each OS: Nova's USB camera (
 
 ## What it means for Nova
 
-Nova is built so that a slow or crashed vision process cannot make the head move badly. `servod` owns the servos: it clamps every command, moves with its own trapezoidal profile at 50 Hz and brings the head home if commands stop for 300 ms. Its motion does not depend on the vision rate, so at 12 fps the head should react later rather than move more abruptly (not yet tested on the robot under load). The [failover demo](../../docs/06-tracker.md) shows the same design when vision crashes: on QNX the head is home in about 0.3 s and tracking resumes on its own.
+Nova is built so that a slow or crashed vision process cannot make the head move badly. `servod` owns the servos: it clamps every command, moves with its own trapezoidal profile at 50 Hz and brings the head home if commands stop for 300 ms. Its motion does not depend on the vision rate, so at 12 fps the head should react later rather than move more abruptly (not yet tested on the robot under load). The [failover demo](../../docs/06-tracker.md) shows the same design when vision crashes: on QNX servod starts the head home 0.3 s after the crash and tracking resumes on its own.
 
 ## Caveats
 

@@ -106,7 +106,7 @@ servod: no command for 304 ms, servos parked at neutral
 # first frame 296 ms after start
 ```
 
-The servos are parked 0.3 s after the crash, and a restarted tracker is back on camera frames 0.3 s after it starts (the 3 s pause is there so the parked pose is visible on video). Going through servod adds about 18 µs per frame to detected → servo (14 to 39 µs, vs 0.1 µs in direct dry-run mode), about 2% of the ~1 ms capture → servo path.
+servod starts ramping the servos home 0.3 s after the crash (they are parked by the 1 s check), and a restarted tracker is back on camera frames 0.3 s after it starts (the 3 s pause is there so the parked pose is visible on video). Going through servod adds about 18 µs per frame to detected → servo (14 to 39 µs, vs 0.1 µs in direct dry-run mode), about 2% of the ~1 ms capture → servo path.
 
 With a bright target in view the QNX detector found it in 317 of 319 frames; the 6-of-592 result above was the scene, not the OS.
 
