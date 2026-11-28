@@ -8,7 +8,7 @@
 # Copyright 2026 Chanseok Kang
 # SPDX-License-Identifier: Apache-2.0
 LOG=${LOG:-/tmp/nova.log}
-PATTERN='nova:|slm:|servod:|first frame|hello|looking around|no camera frame'
+PATTERN='nova:|slm:|servod:|first frame|hello|looking around|do not know|recognition:|no camera frame'
 [ "$1" = all ] && PATTERN='.'
 n=0
 [ -e "$LOG" ] && n=$(wc -l < "$LOG")    # start at the end, like tail -f

@@ -47,7 +47,7 @@ Wiring and bring-up:
 - The seesaw keeps generating the last pulse on every port until it is told otherwise or powered off. `servo_open()` therefore never resets it (a reset drops the neck), and the neck stays up even if every process on the Pi dies.
 - `tools/nod.sh` nods the face joint inside the checked range (eased ramps), for video.
 
-Without `-i` the servos are not driven (dry run), so the camera path can be timed before the head is wired. `-T` sets the luma threshold (default 230), `-k` the proportional gain in servo microseconds per unit of normalized error (default 300).
+Without `-i` the servos are not driven (dry run), so the camera path can be timed before the head is wired. `-T` sets the luma threshold (default 230), `-k` the proportional gain in servo microseconds per unit of normalized error (default 80).
 
 ## Output
 
