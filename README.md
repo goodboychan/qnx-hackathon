@@ -38,7 +38,7 @@ flowchart LR
 - **It follows you.** The tracker finds faces in the eye camera's frames on the device and steers the neck and the face joint to keep you in the centre.
 - **It knows who you are.** The kit was meant to recognise faces, and now it does: a second network (SFace) compares a new face with the enrolled ones, on the device. People it knows get a nod; strangers are watched, not greeted.
 - **It behaves like a product.** One command starts everything (`nova_start.sh`). It slowly looks around when nobody is there.
-- **It fails safe.** The tracker never touches the motors. It writes target positions to `/dev/servo`, which belongs to servod. When the tracker dies or stalls, servod notices the silence after 300 ms and brings the head home on its own smooth profile. QNX's System Launch and Monitor (SLM) restarts the tracker at once, and it sees its first frame about 0.5 s after it starts. Freeze the tracker instead (`slay -s STOP tracker`) and servod still brings the head home; write a wild angle (`echo 9999 > /dev/servo/pan`) and servod holds the head at the joint limit.
+- **It fails safe.** The tracker never touches the motors. It writes target positions to `/dev/servo`, which belongs to servod. When the tracker dies or stalls, servod notices the silence after 300 ms and brings the head home on its own smooth profile. QNX's System Launch and Monitor (SLM) restarts the tracker at once, and it sees its first frame about 0.6 s after it starts. Freeze the tracker instead (`slay -s STOP tracker`) and servod still brings the head home; write a wild angle (`echo 9999 > /dev/servo/pan`) and servod holds the head at the joint limit.
 - **Neither process holds root while the robot runs.** servod needs root only to register `/dev/servo` and open the I2C bus, then becomes an ordinary user and locks itself out of setuid; the tracker is started as an ordinary user.
 
 ## How this project uses QNX 8.0
@@ -126,7 +126,7 @@ Idle, all three keep up with the camera. Under memory load QNX's face detector s
 | Part | Notes |
 | --- | --- |
 | Raspberry Pi 5, 8 GB | With the active cooler. Two microSD cards for the comparison: QNX 8.0 and Raspberry Pi OS |
-| Robot head kit | The Nova robot head from cleoqode, hardware only: shell, five hobby servos, USB eye camera. Its Arduino Mega and servo/power board are not used |
+| Robot head kit | The Nova robot head from Creoqode, hardware only: shell, five hobby servos, USB eye camera. Its Arduino Mega and servo/power board are not used |
 | Adafruit CRICKIT HAT | Drives the servos over I2C (seesaw, 0x49). Powered from its own 5 V DC jack and wired to the Pi with SDA, SCL and GND only. Port 2 neck yaw (pan), port 4 face nod joint (tilt), port 3 neck lift (held upright), port 1 face yaw (held at home); servo map in [docs/06](docs/06-tracker.md). A PCA9685 also works (`-a 0x40`) |
 | USB camera | The kit's eye camera (USB 05a3:9320, 640x480 YUYV): camera unit 5 on QNX after `tools/camera_yuyv.sh`, `/dev/video0` on Linux |
 | 5 V / 4 A USB-C supply | For the Pi; a 5 V / 3 A PD charger undervolted the board |
@@ -172,6 +172,6 @@ Any pan/tilt head with hobby servos and a UVC camera works; [the codelab](docs/c
 - Face detector: UltraFace RFB-320 from [Ultra-Light-Fast-Generic-Face-Detector-1MB](https://github.com/Linzaer/Ultra-Light-Fast-Generic-Face-Detector-1MB), MIT licence, in `models/ultraface/`.
 - Face recognizer: SFace from the [OpenCV Zoo](https://github.com/opencv/opencv_zoo/tree/main/models/face_recognition_sface), Apache 2.0, in `models/sface/`.
 - [ONNX Runtime](https://onnxruntime.ai) 1.24.4, MIT licence, fetched by `tools/fetch_onnxruntime.sh` and not committed.
-- Robot head: the Nova kit from cleoqode, hardware only.
+- Robot head: the Nova kit from Creoqode, hardware only.
 
 This project: [Apache License 2.0](LICENSE).
