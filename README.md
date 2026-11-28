@@ -14,6 +14,16 @@ The head came as a kit whose maker has since disappeared, along with the tutoria
 - **Codelab:** [docs/codelab.md](docs/codelab.md), from an empty SD card to a fail-safe tracking head in about 3 hours
 - **Category:** Robotics & Medical
 
+### Where to look
+
+| What to check | In the video | In the repository |
+| --- | --- | --- |
+| It runs on QNX 8.0 on the device | 2:13: `uname -a` on the robot, `pidin` with both processes as uid 1000, SLM listing its components | [How this project uses QNX 8.0](#how-this-project-uses-qnx-80), [Build and run](#build-and-run) |
+| A failing AI cannot move the motors badly | 1:39 the tracker is killed and restarted; 1:58 it is frozen, then flooded with an impossible angle | `io_write()` and `motion()` in [`src/servod/servod.c`](src/servod/servod.c); [`tools/nova.slm`](tools/nova.slm) |
+| It works as a product, not a test rig | 0:00 it recognises and greets me; 1:20 one command starts everything; it looks around when nobody is there | [`tools/nova_start.sh`](tools/nova_start.sh), [`tools/nova_autostart.sh`](tools/nova_autostart.sh) |
+| Why QNX, measured, including where it lost | 2:13 the latency and vision charts | [Results](#results) and [`results/`](results/) |
+| Someone else can build it | | [The codelab](docs/codelab.md) |
+
 ## How it works
 
 ```mermaid
