@@ -53,11 +53,13 @@ static int fd = -1, slave = 0x40, dry = 1, crickit = 0;
  * (port 2): +100 us turns the robot to its left and moves the target 0.18 of the image
  * width; face nod joint (port 4): +100 us looks up, 0.20 of the image height; face yaw
  * (port 1): +100 us moves the target only 0.02, because the camera does not turn with
- * the face shell, so it is held at home. Port 3 holds the neck up at 800 us. The face
- * pitch push rod servo binds and is unplugged. */
+ * the face shell, so it is held at home. Port 3 holds the neck up at 700 us (800 leaned the
+ * head forward). The face pitch push rod servo binds and is unplugged. Tilt never goes
+ * below level (1650 us): lower, the face's weight leans on the neck lift, which folded once
+ * during a deep nod (2026-11-28), and at 1550 us the bottom of the face touches the frame. */
 static const struct axis_cfg crickit_axes[AXIS_COUNT] = {
     { "pan", 1, 1320, 1070, 1570, -1 },
-    { "tilt", 3, 1650, 1450, 1850, +1 },
+    { "tilt", 3, 1650, 1650, 1850, +1 },
     { "face", 0, 1500, 1200, 1800, +1 },
 };
 static const struct axis_cfg pca_axes[AXIS_COUNT] = {

@@ -15,7 +15,7 @@
 #
 # Autostart assumes the CRICKIT HAT keeps its own power across Pi reboots, so the neck lift
 # keeps holding the head. After the CRICKIT itself has been off, hold the head and run
-# `crickit -i /dev/i2c1 set 3 800` before Nova moves.
+# `crickit -i /dev/i2c1 set 3 700` before Nova moves.
 #
 # Copyright 2026 Chanseok Kang
 # SPDX-License-Identifier: Apache-2.0

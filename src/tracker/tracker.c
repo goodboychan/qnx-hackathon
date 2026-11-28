@@ -75,8 +75,8 @@ static volatile int64_t t_last_ns;
 static int behave;
 #define GREET_AFTER_NS 5000000000LL /* a face is "new" after 5 s without one */
 #define IDLE_AFTER_NS 6000000000LL  /* look around after 6 s without a face */
-#define NOD_NS 1600000000LL         /* two nods */
-#define NOD_DEPTH_US 80
+#define NOD_NS 2000000000LL         /* two nods, 1 s each: slow enough for servod's accel limit */
+#define NOD_DEPTH_US 150            /* about 13 degrees; servod can just cover it in half a nod */
 #define SCAN_PERIOD_S 12.0
 #define SCAN_RANGE_US 150
 static int64_t last_face_ns, nod_start_ns, idle_start_ns;
@@ -400,7 +400,13 @@ static void on_frame(const struct frame *f, void *arg)
             tilt_us = clamp(tilt_us - t->dir * clamp(tilt_sign * gain * cy, -max_step, max_step), t->min_us, t->max_us);
     }
     servo_set_axis(AXIS_PAN, (int)pan_us);
-    servo_set_axis(AXIS_TILT, (int)tilt_us + servo_axis(AXIS_TILT)->dir * nod_us); /* nod = look down */
+    const struct axis_cfg *tc = servo_axis(AXIS_TILT);
+    double nod_base = tilt_us; /* near the lower limit, lift the head first so the whole nod fits */
+    if (nodding && tc->dir > 0 && nod_base < tc->min_us + NOD_DEPTH_US)
+        nod_base = tc->min_us + NOD_DEPTH_US;
+    if (nodding && tc->dir < 0 && nod_base > tc->max_us - NOD_DEPTH_US)
+        nod_base = tc->max_us - NOD_DEPTH_US;
+    servo_set_axis(AXIS_TILT, (int)nod_base + tc->dir * nod_us); /* nod = look down */
     s->servo = now_ns();
     s->cx = found ? cx : 0.0f / 0.0f;
     s->cy = found ? cy : 0.0f / 0.0f;

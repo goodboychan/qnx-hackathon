@@ -38,8 +38,8 @@ Wiring and bring-up:
 | --- | --- | --- | --- | --- | --- |
 | 1 | face yaw | 1500 µs | pulse up = face turns to the robot's right | 0.02 of the width | held at home: it turns the face shell, not the camera |
 | 2 | neck yaw (base) | 1320 µs | pulse up = robot turns to its left | 0.18 of the width | **pan**, limits 1070 to 1570 |
-| 3 | neck lift | 800 µs (neck upright) | pulse up = leans forward | | held, set once with `crickit` |
-| 4 | face nod joint | 1650 µs (face level) | pulse up = looks up | 0.20 of the height | **tilt**, limits 1450 to 1850 |
+| 3 | neck lift | 700 µs (neck upright; 800 leans the head forward) | pulse up = leans forward | | held, set once with `crickit` |
+| 4 | face nod joint | 1650 µs (face level) | pulse up = looks up | 0.20 of the height | **tilt**, limits 1650 to 1850 (never below level: the face's weight would lean on the neck lift) |
 
   The face pitch push rod servo binds, hums and heats in its whole range, so it is unplugged; its port now drives the neck yaw. A first version panned with the face yaw (port 1) and the neck following it; the head swung between its limits, because the face yaw barely moves the camera.
 - `crickit -i /dev/i2c1 info` reads the seesaw hardware ID and firmware date (this board: hw_id 0x55, product 3957, firmware 2018-10-04). `crickit ... set PORT US` and `crickit ... ramp PORT FROM TO MS` move one port without resetting the others; `crickit ... led R G B` checks that writes reach the board.

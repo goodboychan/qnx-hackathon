@@ -9,7 +9,7 @@
 # joint moves in the right direction and nothing binds. Nova on the CRICKIT: pan = neck
 # yaw on port 2 (home 1320 us), tilt = face nod joint on port 4 (home 1650 us); the face
 # yaw (port 1) is held at 1500 us; the neck lift (port 3) must already be held, e.g. with
-# `crickit -i /dev/i2c1 set 3 800` while the head is supported.
+# `crickit -i /dev/i2c1 set 3 700` while the head is supported.
 # Use 0x40 for a PCA9685 board instead of the CRICKIT HAT.
 #
 # Copyright 2026 Chanseok Kang

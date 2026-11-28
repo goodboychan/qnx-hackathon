@@ -159,14 +159,14 @@ Hobby servos have no position feedback, so the software must know each joint's h
 3. A joint that carries weight (our neck lift) must be held before anything else moves. Set it once; the CRICKIT keeps sending the last pulse even after every program exits:
 
 ```bash
-~/bin/crickit -i /dev/i2c1 set 3 800        # our neck lift: 800 us holds the head upright
+~/bin/crickit -i /dev/i2c1 set 3 700        # our neck lift: 700 us holds the head upright
 ```
 
 4. Write your map into `crickit_axes` in `src/tracker/servo.c`: one row per axis with the PWM channel, home, minimum, maximum and direction. Ours:
 
 ```c
 { "pan",  1, 1320, 1070, 1570, -1 },   /* port 2, neck yaw: larger pulse turns to the robot's left */
-{ "tilt", 3, 1650, 1450, 1850, +1 },   /* port 4, face nod joint: larger pulse looks up */
+{ "tilt", 3, 1650, 1650, 1850, +1 },   /* port 4, face nod joint: larger pulse looks up */
 { "face", 0, 1500, 1200, 1800, +1 },   /* port 1, face yaw: held at home */
 ```
 

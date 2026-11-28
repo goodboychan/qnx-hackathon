@@ -16,7 +16,7 @@
 # This runs a second SLM instance (/dev/slm-nova) next to the system's, so nothing in the
 # boot image changes; tools/nova_autostart.sh starts it at boot.
 # The neck lift (CRICKIT port 3) must already hold the head up: after the CRICKIT is
-# powered on, support the head and run `crickit -i /dev/i2c1 set 3 800` once.
+# powered on, support the head and run `crickit -i /dev/i2c1 set 3 700` once.
 # Everything is logged to /tmp/nova.log.
 #
 # Copyright 2026 Chanseok Kang

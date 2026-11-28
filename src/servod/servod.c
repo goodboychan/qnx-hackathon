@@ -159,6 +159,10 @@ static void step_axis(struct servo_attr *s)
         s->vel += dv;
         s->pos += s->vel;
     }
+    if (s->pos < s->cfg->min_us || s->pos > s->cfg->max_us) { /* braking can overshoot a target at a limit: stop there */
+        s->pos = clamp_axis(s->cfg, (int)s->pos);
+        s->vel = 0;
+    }
     const int us = (int)(s->pos + (s->pos >= 0 ? 0.5 : -0.5));
     if (us != atomic_load(&s->pulse_us)) {
         static int last_err;
