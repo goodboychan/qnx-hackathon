@@ -253,6 +253,14 @@ sh ~/bin/nova_log.sh                        # from another shell: the log, live
 
 **Checkpoint:** walk into view and the head nods hello; step away and it starts looking around. Kill the tracker again: the log shows `slm: Component 'tracker' ... terminated unexpectedly` and the restart. `sudo slmctl -n /dev/slm-nova "listall -v"` lists the components and their state.
 
+Two more ways to misbehave, both in the demo video: freeze the tracker, then flood servod with an impossible angle. This one-liner does both and lets the tracker go again:
+
+```sh
+slay -s STOP tracker; sleep 4; i=0; while [ $i -lt 60 ]; do echo 9999 > /dev/servo/pan; sleep 0.05; i=$((i+1)); done; sleep 3; slay -s CONT tracker
+```
+
+About 0.3 s after the freeze, servod sends the head home. The 9999 µs requests turn the head only as far as the pan limit, and 0.3 s after the last one it goes home again. When the tracker resumes, it sees the gap in its frames and exits; `nova_tracker.sh` restarts the camera service and SLM restarts the tracker.
+
 To start Nova at power-on, run `sudo /bin/sh ~/bin/nova_autostart.sh enable` (copy `nova_autostart.sh` to `~/bin` first). It adds Nova to the end of the system's `post_startup.sh` and has the system start the camera service with Nova's YUYV configuration, so the service comes up only once: restarting it while it is still bringing the USB camera up can break the camera's stream until the camera is unplugged. `disable` restores the original file. Only enable it when the servo supply stays on, so the neck keeps holding the head across reboots.
 
 **Teach it who you are.** The kit this codelab grew out of was meant to recognise faces; a second network does that here. Sit in front of the camera and enrol yourself, without `-i` so the head stays still. Run it two or three times, facing a little left, right and up; each run adds one view (`you.emb`, `you.2.emb`, ...):

@@ -4,13 +4,13 @@
 
 **A face-tracking robot head on QNX 8.0 and a Raspberry Pi 5, built so that a failing AI cannot make it move badly.** The vision and the motion run as separate QNX processes: kill the AI in the middle of a move and within 0.3 s the head turns back home, then tracking resumes on its own, with no reboot.
 
-![Replay at a quarter of real speed: the tracker is killed; 304 ms later servod reports the silence and turns the head home, SLM restarts the tracker, which sees its first frame 554 ms after it starts and greets the face again](assets/demo/crash-replay.gif)
+![Replay at a quarter of real speed: the tracker is killed; 301 ms later servod reports the silence and turns the head home, SLM restarts the tracker, which sees its first frame 610 ms after it starts and greets the face again](assets/demo/crash-replay.gif)
 
 *The crash from the demo video, replayed at 1/4 speed. The four lines are the robot's own log for this run.*
 
 The head came as a kit whose maker has since disappeared, along with the tutorials it promised. We replaced its Arduino Mega with a Raspberry Pi 5 running QNX 8.0 and an Adafruit CRICKIT HAT, and wrote everything that runs on it from scratch, including [the tutorial it never got](docs/codelab.md).
 
-- **Demo video (under 3 minutes):** *link added at submission*
+- **Demo video (2:55):** [youtu.be/FhvpcueTXqg](https://youtu.be/FhvpcueTXqg)
 - **Codelab:** [docs/codelab.md](docs/codelab.md), from an empty SD card to a fail-safe tracking head in about 3 hours
 - **Category:** Robotics & Medical
 
@@ -28,7 +28,7 @@ flowchart LR
 - **It follows you.** The tracker finds faces in the eye camera's frames on the device and steers the neck and the face joint to keep you in the centre.
 - **It knows who you are.** The kit was meant to recognise faces, and now it does: a second network (SFace) compares a new face with the enrolled ones, on the device. People it knows get a nod; strangers are watched, not greeted.
 - **It behaves like a product.** One command starts everything (`nova_start.sh`). It slowly looks around when nobody is there.
-- **It fails safe.** The tracker never touches the motors. It writes target positions to `/dev/servo`, which belongs to servod. When the tracker dies or stalls, servod notices the silence after 300 ms and brings the head home on its own smooth profile. QNX's System Launch and Monitor (SLM) restarts the tracker at once, and it sees its first frame about 0.5 s after it starts.
+- **It fails safe.** The tracker never touches the motors. It writes target positions to `/dev/servo`, which belongs to servod. When the tracker dies or stalls, servod notices the silence after 300 ms and brings the head home on its own smooth profile. QNX's System Launch and Monitor (SLM) restarts the tracker at once, and it sees its first frame about 0.5 s after it starts. Freeze the tracker instead (`slay -s STOP tracker`) and servod still brings the head home; write a wild angle (`echo 9999 > /dev/servo/pan`) and servod holds the head at the joint limit.
 - **Neither process holds root while the robot runs.** servod needs root only to register `/dev/servo` and open the I2C bus, then becomes an ordinary user and locks itself out of setuid; the tracker is started as an ordinary user.
 
 ## How this project uses QNX 8.0
