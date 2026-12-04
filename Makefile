@@ -1,22 +1,17 @@
-# Build rt_loop for Linux (native gcc) or QNX 8.0 aarch64 (qcc).
+# Build Nova's programs for QNX 8.0 aarch64 (qcc), or the tracker for Linux (native gcc).
 #
-#   make            # Linux build with the host/target gcc -> build/linux/{rt_loop,memload}
-#   make qnx        # QNX build (source ~/qnx800/qnxsdp-env.sh first) -> build/qnx/...
-#   make build/udpblast  # host-side UDP traffic generator (any Linux machine)
+#   make qnx        # QNX build (source ~/qnx800/qnxsdp-env.sh first) -> build/qnx/{tracker,servod,crickit}
+#   make            # Linux build with the host/target gcc -> build/linux/{tracker,crickit}
 
 CFLAGS ?= -O2 -Wall -Wextra
-PROGS := rt_loop memload membench cpufreq kernload crickit
-ARM64_PROGS := memwrite   # AArch64 instructions: QNX build, or natively on the Pi
+PROGS := crickit
 
 .PHONY: all linux qnx clean
 
 all: linux
 
 linux: $(addprefix build/linux/,$(PROGS))
-ifeq ($(shell uname -m),aarch64)
-linux: $(addprefix build/linux/,$(ARM64_PROGS))
-endif
-qnx: $(addprefix build/qnx/,$(PROGS) $(ARM64_PROGS))
+qnx: $(addprefix build/qnx/,$(PROGS))
 
 build/linux/%: src/%.c
 	@mkdir -p $(dir $@)
@@ -24,9 +19,7 @@ build/linux/%: src/%.c
 
 build/qnx/%: src/%.c
 	@mkdir -p $(dir $@)
-	qcc -Vgcc_ntoaarch64le $(CFLAGS) -o $@ $< $(QNX_LIBS)
-
-build/qnx/kernload: QNX_LIBS = -lsocket
+	qcc -Vgcc_ntoaarch64le $(CFLAGS) -o $@ $<
 
 TRACKER_COMMON := src/tracker/tracker.c src/tracker/servo.c
 
@@ -60,10 +53,6 @@ qnx: build/qnx/servod
 build/qnx/servod: src/servod/servod.c src/tracker/servo.c src/tracker/tracker.h
 	@mkdir -p $(dir $@)
 	qcc -Vgcc_ntoaarch64le $(CFLAGS) -o $@ src/servod/servod.c src/tracker/servo.c
-
-build/udpblast: tools/udpblast.c
-	@mkdir -p $(dir $@)
-	$(CC) $(CFLAGS) -o $@ $<
 
 clean:
 	rm -rf build

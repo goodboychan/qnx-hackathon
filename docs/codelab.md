@@ -264,7 +264,7 @@ sudo slay servod                                  # stop the servod from Step 7 
 sudo /bin/sh ~/bin/demo_failover.sh /dev/i2c1 15 300 face
 ```
 
-**Checkpoint:** after the kill, servod reports the watchdog about 0.3 s later, and the restarted tracker prints `first frame ... ms after start` and finds your face again.
+**Checkpoint:** after the kill, servod reports the watchdog about 0.3 s later, and the restarted tracker finds your face again.
 
 ## Step 9. One command for the whole robot, and faces it knows (15 min)
 
@@ -319,11 +319,9 @@ Start Nova again: `nova_tracker.sh` switches recognition on as soon as a face is
 
 `sh ~/bin/nova_log.sh` follows the log with only the lines that matter (toybox `tail -f` cannot follow a file on QNX 8.0).
 
-## Step 10 (optional). Measure it (20 min)
+## Step 10 (optional). Time your own loop (10 min)
 
-Every frame is timestamped from the camera to the servo command. Add `-o frames.csv` to the tracker for one row per frame (`capture_ns`, `callback_ns`, `detected_ns`, `servo_ns`, the face position and the servo pulses), and the run ends with a table of each stage's min, average, percentiles and max.
-
-The same sources build for Linux (`make` on Raspberry Pi OS uses a V4L2 camera back end), so you can compare operating systems on the same robot. `tools/tracker_suite.sh` runs the loop idle and under memory load; `tools/run_suite.sh` measures the wake-up latency of a 1 ms real-time loop. Our results and their caveats: [results/2026-11-25-suite](../results/2026-11-25-suite/) (scheduling latency) and [results/2026-11-27-nova](../results/2026-11-27-nova/) (the robot loop).
+Every frame is timestamped from the camera to the servo command. Add `-o frames.csv` to the tracker for one row per frame (`capture_ns`, `callback_ns`, `detected_ns`, `servo_ns`, the face position and the servo pulses), and the run ends with a table of each stage's min, average, percentiles and max. Use it to see what your own changes cost: a bigger model, more inference threads (`-j`), or recognition switched on.
 
 ## Troubleshooting
 
@@ -344,4 +342,4 @@ The same sources build for Linux (`make` on Raspberry Pi OS uses a V4L2 camera b
 
 - Add behaviours: `src/tracker/tracker.c` has the greeting nod and the idle scan as small state machines; gestures or gaze are next.
 - Try another detector: `src/tracker/face_ort.c` wraps the ONNX Runtime C API; any model with a similar output can replace UltraFace.
-- Read [docs/06](06-tracker.md) for every tracker option and the measurements behind this codelab.
+- Read [docs/06](06-tracker.md) for every tracker option and the robot's servo map.

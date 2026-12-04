@@ -1,6 +1,6 @@
 #!/bin/sh
-# One-time setup on the Linux SD card of the Pi, so tools/tracker_suite.sh can run tracker
-# at SCHED_FIFO priority the same way as on QNX. Run from the repository as root:
+# One-time setup on Raspberry Pi OS, for developing the tracker on Linux: it runs tracker
+# at SCHED_FIFO priority as nova_tracker.sh does on QNX. Run from the repository as root:
 #
 #   sudo sh tools/install_tracker_linux.sh        (then reboot if it enabled I2C)
 #
@@ -9,7 +9,7 @@
 # - tracker (built natively with `make build/linux/tracker`) goes to /usr/local/sbin and the
 #   UltraFace model to /usr/local/share/nova;
 # - sudoers lets the user run that one root-owned binary without a password (real-time
-#   priority needs root on Linux; on QNX 8.0 priorities up to 63 do not).
+#   priority needs root on Linux).
 #
 # Copyright 2026 Chanseok Kang
 # SPDX-License-Identifier: Apache-2.0

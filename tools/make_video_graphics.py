@@ -4,21 +4,16 @@
     python3 tools/make_video_graphics.py [out_dir]      default ~/workspace/nova-media/graphics
 
 - arch_1.png .. arch_5.png  scene 4: the architecture, built up one part at a time
-- latency.png               scene 7: worst wake-up of a 1 ms loop, QNX 8.0 vs Linux, four loads
-- vision_memload.png        scene 7: where QNX lost: vision frame rate under memory load
 - endcard.png               scene 8: logo, title, repository (from tools/make_logo.py)
 
-    python3 tools/make_video_graphics.py anim intro|latency|vision|endcard out_dir seconds [cue ...]
+    python3 tools/make_video_graphics.py anim intro|endcard out_dir seconds [cue ...]
 
-writes the animated version as out_dir/0000.png ... at 30 fps (bars grow and count up; the end-card
-logo acts out the crash and the return home; intro is the 5 s opening title). Cues are seconds into the animation: latency takes the
-moment the Linux bars fade back, vision the moment the closing note appears, endcard the crash and the
-return home (defaults 2.4 and 3.5).
+writes the animated version as out_dir/0000.png ... at 30 fps (the end-card logo acts out the crash
+and the return home; intro is the 5 s opening title). Cues are seconds into the animation: for
+endcard, the crash and the return home (defaults 2.4 and 3.5).
 
-Numbers come from results/2026-11-25-suite and results/2026-11-27-nova. Drawn in a
-1920x1080 view box and rendered at twice that size. The bottom 200 px stay free for the
-captions. Colours: the logo's navy and cream; QNX in the logo's orange, Linux in gray (one
-entity highlighted, the rest recessive; every bar is also labelled with its name).
+Drawn in a 1920x1080 view box and rendered at twice that size. The bottom 200 px stay free for
+the captions. Colours: the logo's navy, cream and orange.
 
 Copyright 2026 Chanseok Kang
 SPDX-License-Identifier: Apache-2.0
@@ -104,74 +99,6 @@ def architecture(step):
     return page(body + "".join(parts[:step]), "Vision never drives the motors")
 
 
-# ---- scene 7: charts ----
-def bar(x, w, y_base, h, color, opacity=1.0):
-    if h < 0.5:
-        return ""
-    r = min(8, h / 2)
-    op = f' fill-opacity="{opacity:.3f}"' if opacity < 1 else ""
-    return (f'<path d="M{x} {y_base}V{y_base - h + r}Q{x} {y_base - h} {x + r} {y_base - h}H{x + w - r}'
-            f'Q{x + w} {y_base - h} {x + w} {y_base - h + r}V{y_base}Z" fill="{color}"{op}/>')
-
-
-def panel(x0, width, title, values, unit, top, base, grow=None, dim=0.0):
-    """values: [(name, value, is_qnx)], own scale from 0.
-
-    For the animation: grow gives each bar's progress (0..1; None draws them in full) and the value
-    labels count up with it; dim (0..1) fades the Linux bars back so the QNX bar stands out."""
-    out = text(x0 + width / 2, top - 40, 36, title, 700, NAVY, "middle")
-    vmax = max(v for _, v, _ in values) * 1.18
-    bw, gap = 96, 34
-    total = len(values) * bw + (len(values) - 1) * gap
-    x = x0 + (width - total) / 2
-    out += f'<path d="M{x0 + 10} {base}H{x0 + width - 10}" stroke="{RULE}" stroke-width="3"/>'
-    for j, (name, v, qnx) in enumerate(values):
-        e = 1.0 if grow is None else grow[j]
-        h = (base - top) * v / vmax * e
-        out += bar(x, bw, base, h, ORANGE if qnx else GRAY, 1.0 if qnx else 1.0 - 0.6 * dim)
-        if e > 0:
-            shown = f"{v:g}" if e >= 1 else (f"{round(v * e)}" if float(v).is_integer() else f"{v * e:.1f}")
-            op = clamp(e / 0.25) * (1.0 if qnx else 1.0 - 0.45 * dim)
-            out += text(x + bw / 2, base - h - 16, 38 if qnx else 32, shown + unit, 700 if qnx else 400, NAVY, "middle", op)
-        out += text(x + bw / 2, base + 40, 26, name, 700 if qnx else 400, NAVY, "middle")
-        x += bw + gap
-    return out
-
-
-def latency(t=None, emphasis=None):
-    """The chart; with t (seconds into the animation) the panels grow in turn, and from `emphasis` on
-    the Linux bars fade back."""
-    loads = [
-        ("Idle", 13, 13, 5),
-        ("Memory load", 93, 102, 63),
-        ("Pipe IPC", 16, 16, 11),
-        ("UDP 20k pps", 15, 13, 8),
-    ]
-    body = heading("QNX had the shortest worst case under every load",
-                   "Worst wake-up of a 1 ms real-time loop, same Raspberry Pi 5 at 1.5 GHz, worst of three 5-minute runs (µs, lower is better)")
-    w = 400
-    dim = 0.0 if t is None or emphasis is None else ease_io((t - emphasis) / 0.5)
-    for i, (name, stock, rt, qnx) in enumerate(loads):
-        grow = None if t is None else [ease_out((t - 0.3 - 0.35 * i - 0.1 * j) / 0.8) for j in range(3)]
-        body += panel(100 + i * (w + 40), w, name, [("Linux", stock, False), ("Linux RT", rt, False), ("QNX 8.0", qnx, True)],
-                      "", 330, 780, grow, dim)
-    return page(body, "QNX had the shortest worst case under every load")
-
-
-def vision(t=None, note=None):
-    """The chart; with t the bars grow in turn and the closing note fades in at `note`."""
-    body = heading("Where QNX lost: vision under heavy memory traffic",
-                   "Face tracking frame rate on the robot with three cores copying 600 MB/s each (fps, higher is better)")
-    grow = None if t is None else [ease_out((t - 0.3 - 0.3 * j) / 0.9) for j in range(3)]
-    body += panel(560, 800, "Frames per second", [("Linux", 29.3, False), ("Linux RT", 29.3, False), ("QNX 8.0", 12.3, True)],
-                  "", 300, 730, grow)
-    op = 1.0 if t is None or note is None else ease_io((t - note) / 0.5)
-    if op > 0:
-        body += text(960, 850, 30, "The motion stays on servod's own smooth profile, so slower vision means a later reaction, not unsafe motion.",
-                     400, QUIET, "middle", op)
-    return page(body, "Where QNX lost: vision under heavy memory traffic")
-
-
 def endcard(t=None, crash=2.4, home=3.5):
     """The end card at 4K. With t the logo acts out the demo: the head tracks (turned down a little),
     its camera eye goes out at `crash`, the arrow swings it home from `home`, the eye comes back and
@@ -219,7 +146,7 @@ def intro(t=None):
     return page(body, make_logo.TITLE)
 
 
-ANIM = {"latency": latency, "vision": vision, "endcard": endcard, "intro": intro}
+ANIM = {"endcard": endcard, "intro": intro}
 
 
 def _frame(job):
@@ -248,8 +175,6 @@ def main():
     out = sys.argv[1] if len(sys.argv) > 1 else os.path.expanduser("~/workspace/nova-media/graphics")
     os.makedirs(out, exist_ok=True)
     files = {f"arch_{i}.svg": architecture(i) for i in range(1, 6)}
-    files["latency.svg"] = latency()
-    files["vision_memload.svg"] = vision()
     end = make_logo.build()["endcard-16x9.svg"]
     files["endcard.svg"] = end.replace('width="1920" height="1080" viewBox', 'width="3840" height="2160" viewBox', 1)
     for name, svg in files.items():

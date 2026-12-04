@@ -1,8 +1,0 @@
-# QNX 8.0, graphics services stopped one at a time (sudo slay -f ...), memwrite -d 1.5
-# columns: kernel,GB/s per thread,GB/s total; "3 cores" uses -a phys (stable placement)
-baseline                                1 core str,5.63,5.63 | 3 cores str,1.40,4.20 copy,0.68,2.04
-- vncserv, demolauncher                 1 core str,5.71,5.71 | 3 cores str,1.41,4.24 copy,0.69,2.06
-- fullscreen-winmgr, mm-renderer        1 core str,5.71,5.71 | 3 cores str,1.42,4.25 copy,0.69,2.06
-- sensor, screen                        1 core str,5.70,5.70 | 3 cores str,1.42,4.25 copy,0.69,2.06
-- drm-rpi5                              1 core str,6.20,6.20 | 3 cores str,1.44,4.31 copy,0.71,2.12
-# afterwards the camera service started but delivered no frames (it needs Screen)

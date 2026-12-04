@@ -2,7 +2,7 @@
  * Face detector for tracker: UltraFace (Ultra-Light-Fast-Generic-Face-Detector-1MB,
  * models/ultraface, MIT licence) run on the CPU through the ONNX Runtime C API.
  * The same file builds for QNX 8.0 (onnxruntime package from the QNX repository) and
- * Linux (the official onnxruntime build), so inference cost can be compared directly.
+ * Linux (the official onnxruntime build, for development).
  *
  * Per frame: the camera image (NV12 or YUYV) is sampled down to the model's input size
  * (320x240), converted to RGB and normalised as UltraFace expects ((x - 127) / 128, planar

@@ -1,6 +1,6 @@
 # 2. Pi 5 Dual Boot: Linux on SSD, QNX on SD
 
-The official QNX Pi 5 image (QSTI) supports booting from SD card only. So the NVMe SSD holds Linux for comparison and the SD card holds QNX; inserting or removing the card switches the OS. The hardware and wiring stay the same, which keeps the OS comparison clean.
+The official QNX Pi 5 image (QSTI) supports booting from SD card only. So the SD card holds QNX and the NVMe SSD holds Raspberry Pi OS for development; inserting or removing the card switches the OS, and the hardware and wiring stay the same.
 
 | SD card | Boots | Access |
 | --- | --- | --- |
@@ -48,11 +48,6 @@ Power off, remove the SD card, and boot.
 ```bash
 findmnt /                            # success if SOURCE is /dev/nvme0n1p2
 ```
-
-### Measurement mode / demo mode
-- Measurement: `sudo raspi-config` → System Options → Boot / Auto Login → **Console** (desktop processes off)
-- Demo: switch back to **Desktop** in the same menu
-- Record in the results that measurements were taken in console mode.
 
 ## B. Build the QNX image
 
@@ -109,7 +104,7 @@ cat /dev/thermal               # SoC temperature
 
 ## Appendix: Using the NVMe SSD from QNX
 
-**Warning:** This procedure erases the whole SSD. The SSD currently holds Linux for comparison, so **do not run it.** Kept for reference only ([QNX codelab](https://qnx.github.io/codelabs/rpi5-using-nvme-ssd/index.html)).
+**Warning:** This procedure erases the whole SSD. The SSD currently holds Raspberry Pi OS, so **do not run it.** Kept for reference only ([QNX codelab](https://qnx.github.io/codelabs/rpi5-using-nvme-ssd/index.html)).
 
 ```bash
 # Host
@@ -156,7 +151,7 @@ Bisect on a Pi 5 8 GB (rev d04170), QSTI 20260902 (20260606 behaves the same), w
 | 2026-06-29 | fails | |
 | 2026-08-12 | fails (also with `auto_initramfs=0`) | |
 | 2026-09-25 | fails | |
-| 2026-11-16 (latest) | | **boots**, same `rt_loop` latency (max 5.2 µs idle) |
+| 2026-11-16 (latest) | | **boots** |
 
 Reported upstream as [qnx/bsp_raspberrypi-bcm2712-rpi5#4](https://github.com/qnx/bsp_raspberrypi-bcm2712-rpi5/pull/4), which documents the constraint next to the BSP's boot instructions.
 
