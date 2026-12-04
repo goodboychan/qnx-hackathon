@@ -21,8 +21,16 @@ if [ -e "$ID_MODEL" ] && ls "$FACES"/*.emb > /dev/null 2>&1; then
 fi
 
 echo "$(date +%H:%M:%S) nova: tracker starting"
-on -C 3 -u "$RUN_AS" "$BIN/tracker" -u 5 -W 640 -H 480 -t 86400 -P 60 -s 8 -B -F "$MODEL" $ID_OPTS -i /dev/servo
-RC=$?
+on -C 3 -u "$RUN_AS" "$BIN/tracker" -u 5 -W 640 -H 480 -t 86400 -P 60 -s 8 -B -F "$MODEL" $ID_OPTS -i /dev/servo &
+PID=$!
+# `slmctl stop tracker` signals this shell, not the tracker: pass the signal on, so the
+# tracker exits with it instead of being left behind when SLM gives up on the shell.
+trap 'kill -TERM "$PID" 2>/dev/null' TERM INT HUP
+while :; do
+    wait "$PID"
+    RC=$?
+    kill -0 "$PID" 2>/dev/null || break   # still running: wait was cut short by a signal
+done
 echo "$(date +%H:%M:%S) nova: tracker exited (status $RC)"
 if [ "$RC" = 3 ]; then
     echo "$(date +%H:%M:%S) nova: camera stalled: restarting the camera service"
