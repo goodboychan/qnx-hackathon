@@ -295,7 +295,7 @@ sh ~/bin/nova_log.sh                        # from another shell: the log, live
 
 **Checkpoint:** walk into view and the head nods hello; step away and it starts looking around. Kill the tracker again: the log shows `slm: Component 'tracker' ... terminated unexpectedly` and the restart. `sudo slmctl -n /dev/slm-nova "listall -v"` lists the components and their state.
 
-With the tracker stopped (`sudo slmctl -n /dev/slm-nova "stop tracker"`; SLM does not restart a component you stop), the servos are yours to drive from a shell, under the same limits and watchdog:
+With the tracker stopped (`sudo slmctl -n /dev/slm-nova "stop tracker"`; SLM does not restart a component you stop), the servos are yours to drive from a shell, under the same limits and watchdog (the [demo video](https://youtu.be/zqQsZ2Ogd5E) at 2:13):
 
 ```sh
 ls -l /dev/servo                                              # face, pan, tilt
@@ -305,7 +305,7 @@ kill %1                                                       # writes stop: abo
 sudo slmctl -n /dev/slm-nova "start tracker"
 ```
 
-Two more ways to misbehave, both in the [demo video](https://youtu.be/FhvpcueTXqg) at 1:58: freeze the tracker, then flood servod with an impossible angle. This one-liner does both and lets the tracker go again:
+Two more ways to misbehave, both in the [demo video](https://youtu.be/zqQsZ2Ogd5E) at 1:58: freeze the tracker, then flood servod with an impossible angle. This one-liner does both and lets the tracker go again:
 
 ```sh
 slay -s STOP tracker; sleep 4; i=0; while [ $i -lt 60 ]; do echo 9999 > /dev/servo/pan; sleep 0.05; i=$((i+1)); done; sleep 3; slay -s CONT tracker

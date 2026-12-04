@@ -10,7 +10,7 @@
 
 The head came as a kit whose maker has since disappeared, along with the tutorials it promised. We replaced its Arduino Mega with a Raspberry Pi 5 running QNX 8.0 and an Adafruit CRICKIT HAT, and wrote everything that runs on it from scratch, including [the tutorial it never got](docs/codelab.md).
 
-- **Demo video (2:55):** [youtu.be/FhvpcueTXqg](https://youtu.be/FhvpcueTXqg)
+- **Demo video (2:50):** [youtu.be/zqQsZ2Ogd5E](https://youtu.be/zqQsZ2Ogd5E)
 - **Codelab:** [docs/codelab.md](docs/codelab.md), from an empty SD card to a fail-safe tracking head in about 3 hours
 - **Category:** Robotics & Medical
 
