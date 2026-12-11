@@ -86,6 +86,8 @@ servod enforces the safety rules itself instead of trusting clients:
 
 `tools/demo_failover.sh` runs servod, starts tracker under a respawn loop, kills tracker with SIGKILL, and shows the recovery: servod's watchdog reports the silence (`servod: no command for 304 ms`) and starts ramping the servos home 0.3 s after the crash, and 3 s later the loop starts a new tracker (the pause keeps the parked pose visible on video).
 
+> These first runs used servod's earlier watchdog setting, `-t 500`, so the watchdog fired after about 0.5 s (511 ms below). The robot now runs servod with `-t 300` ([`tools/nova.slm`](../tools/nova.slm)); the crash in the demo video and in the README shows 301 ms.
+
 ## On the robot (2026-11-27, QNX, Microsoft LifeCam Cinema on Nova's face, through servod)
 
 First closed-loop run with the camera on the head, 30 s, `tracker -i /dev/servo -k 150 -s 10 -T 245`, servod `-t 500 -s 10`. There was no deliberate target: the run checked that the joints carry the camera, and the head followed bright spots in the room.
