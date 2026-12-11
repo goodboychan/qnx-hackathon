@@ -2,7 +2,7 @@
 
 ![A robot head in profile with a camera eye; an arrow swings it back home](assets/logo/social-2x1.png)
 
-**A face-tracking robot head on QNX 8.0 and a Raspberry Pi 5, built so that a failing AI cannot make it move badly.** The vision and the motion run as separate QNX processes: kill the AI in the middle of a move and within 0.3 s the head turns back home, then tracking resumes on its own, with no reboot.
+**A face-tracking robot head on QNX 8.0, running on a real Raspberry Pi 5 that drives real servos (no QEMU, no simulator), built so that a failing AI cannot make it move badly.** The vision and the motion run as separate QNX processes: kill the AI in the middle of a move and within 0.3 s the head turns back home, then tracking resumes on its own, with no reboot.
 
 ![Replay at a quarter of real speed: the tracker is killed; 301 ms later servod reports the silence and turns the head home, then SLM restarts the tracker, which finds the face and greets it again](assets/demo/crash-replay.gif)
 
