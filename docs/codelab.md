@@ -325,7 +325,7 @@ To start Nova at power-on, run `sudo /bin/sh ~/bin/nova_autostart.sh enable`. It
 
 Start Nova again: `nova_tracker.sh` switches recognition on as soon as a face is enrolled. Now only people it knows get the nod, and the log names them (`hello, you (similarity 0.64) - nodding`); a face it does not know is followed but not greeted. Recognition loads in the background, so it never delays the restart after a crash.
 
-**Faces stay on the robot.** Camera frames are processed in memory on the Pi and are never saved or sent anywhere; the tracker has no network code. Enrolling someone stores only the name you choose and a 128-number SFace embedding in `models/faces/<name>.emb`, and deleting that file makes the robot forget them.
+**Faces stay on the robot.** Camera frames are processed in memory on the Pi and are never saved or sent anywhere; the tracker has no network code. Enrolling someone stores only the name you choose and a 128-number SFace embedding in `models/faces/<name>.emb` (`<name>.2.emb` and so on for later enrolments of the same person), and deleting those files makes the robot forget them.
 
 **Checkpoint:** you get the nod and your name in the log; someone who is not enrolled gets `a face I do not know`.
 

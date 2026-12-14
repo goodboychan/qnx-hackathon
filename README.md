@@ -20,7 +20,7 @@ The head came as a kit whose maker has since disappeared, along with the tutoria
 | What to check | In the video | In the repository |
 | --- | --- | --- |
 | It runs on QNX 8.0 on the device | 2:26: `uname -a` on the robot, `pidin` with both processes as uid 1000, SLM listing its components | [How this project uses QNX 8.0](#how-this-project-uses-qnx-80), [Build and run](#build-and-run) |
-| A failing AI cannot move the motors badly | 1:39 the tracker is killed and restarted; 1:58 it is frozen, then flooded with an impossible angle | `io_write()` and `motion()` in [`src/servod/servod.c`](src/servod/servod.c); [`tools/nova.slm`](tools/nova.slm) |
+| A failing AI cannot move the motors badly | 1:39 the tracker is killed and restarted; 1:58 it is frozen, then flooded with an impossible angle; 2:13 a shell writes the same angle to `/dev/servo/pan` and gets the same limit | `io_write()` and `motion()` in [`src/servod/servod.c`](src/servod/servod.c); [`tools/nova.slm`](tools/nova.slm) |
 | It works as a product, not a test rig | 0:00 it recognises and greets me; 1:20 one command starts everything; it looks around when nobody is there | [`tools/nova_start.sh`](tools/nova_start.sh), [`tools/nova_autostart.sh`](tools/nova_autostart.sh) |
 | Someone else can build it | | [The codelab](docs/codelab.md) |
 
@@ -43,7 +43,7 @@ flowchart LR
 
 - **It follows you.** The tracker finds faces in the eye camera's frames on the device and steers the neck and the face joint to keep you in the centre.
 - **It knows who you are.** The kit was meant to recognise faces, and now it does: a second network (SFace) compares a new face with the enrolled ones, on the device. People it knows get a nod; strangers are watched, not greeted.
-- **Faces stay on the robot.** Camera frames are processed in memory on the Pi and are never saved or sent anywhere; the tracker has no network code. Enrolling someone stores only the name you choose and a 128-number SFace embedding in `models/faces/<name>.emb`, and deleting that file makes the robot forget them.
+- **Faces stay on the robot.** Camera frames are processed in memory on the Pi and are never saved or sent anywhere; the tracker has no network code. Enrolling someone stores only the name you choose and a 128-number SFace embedding in `models/faces/<name>.emb` (`<name>.2.emb` and so on for later enrolments of the same person), and deleting those files makes the robot forget them.
 - **It behaves like a product.** One command starts everything (`nova_start.sh`). It slowly looks around when nobody is there.
 - **It fails safe.** The tracker never touches the motors. It writes target positions to `/dev/servo`, which belongs to servod. When the tracker dies or stalls, servod notices the silence after 300 ms and brings the head home on its own smooth profile. QNX's System Launch and Monitor (SLM) restarts the tracker at once, and tracking resumes. Freeze the tracker instead (`slay -s STOP tracker`) and servod still brings the head home; write a wild angle (`echo 9999 > /dev/servo/pan`) and servod holds the head at the joint limit.
 - **Neither process holds root while the robot runs.** servod needs root only to register `/dev/servo`, then becomes an ordinary user and locks itself out of setuid; the tracker is started as an ordinary user.
