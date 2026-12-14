@@ -83,7 +83,7 @@ def arrow(x1, x2, y, label, label2=None):
 def architecture(step):
     y0, h = 430, 250
     parts = [
-        box(60, y0, 320, h, ["Eye camera", "QNX camera", "service", "640x480, 29 fps"]),
+        box(60, y0, 320, h, ["Eye camera", "QNX camera", "service", "640x480"]),
         arrow(380, 490, y0 + 125, "frames") + box(490, y0, 400, h, ["tracker (vision)", "UltraFace: finds faces", "SFace: knows who",
                                                                     "runs as qnxuser"]),
         arrow(890, 1060, y0 + 125, "write() to", "/dev/servo") + box(1060, y0, 430, h, ["servod (motion)", "QNX resource manager",
