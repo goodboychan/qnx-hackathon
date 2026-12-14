@@ -4,7 +4,10 @@
 #
 # The tracker itself never runs as root: `on -u` starts it as RUN_AS (default qnxuser), on
 # CPU 3, at SCHED_FIFO 60 (allowed without root on QNX). If it exits with status 3 (no
-# camera frames for 3 s), the camera service is restarted before SLM starts the next run.
+# camera frames for 3 s) or 1 (it could not start, which after a camera restart usually
+# means the camera is not back yet: camera_open fails), the camera service is restarted
+# before SLM starts the next run. One restart does not always bring the USB camera back;
+# without this a tracker that cannot open it exits at once until SLM gives up on it.
 # When the recognition model and at least one enrolled face (FACES/<name>.emb, made with
 # `tracker ... -E name`) are present, only enrolled people get the greeting nod.
 #
@@ -32,8 +35,10 @@ while :; do
     kill -0 "$PID" 2>/dev/null || break   # still running: wait was cut short by a signal
 done
 echo "$(date +%H:%M:%S) nova: tracker exited (status $RC)"
-if [ "$RC" = 3 ]; then
-    echo "$(date +%H:%M:%S) nova: camera stalled: restarting the camera service"
-    /bin/sh "$BIN/camera_yuyv.sh"
-fi
+case $RC in
+3) echo "$(date +%H:%M:%S) nova: camera stalled: restarting the camera service"
+   /bin/sh "$BIN/camera_yuyv.sh" ;;
+1) echo "$(date +%H:%M:%S) nova: tracker could not start: restarting the camera service"
+   /bin/sh "$BIN/camera_yuyv.sh" ;;
+esac
 exit "$RC"
