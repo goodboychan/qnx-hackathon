@@ -10,7 +10,7 @@
 
 The head came as a kit whose maker has since disappeared, along with the tutorials it promised. We replaced its Arduino Mega with a Raspberry Pi 5 running QNX 8.0 and an Adafruit CRICKIT HAT, and wrote everything that runs on it from scratch, including [the tutorial it never got](docs/codelab.md).
 
-- **Demo video (2:50):** [youtu.be/zqQsZ2Ogd5E](https://youtu.be/zqQsZ2Ogd5E)
+- **Demo video (2:58):** [youtu.be/gEOLMjhV1A4](https://youtu.be/gEOLMjhV1A4)
 - **Codelab:** [docs/codelab.md](docs/codelab.md), from an empty SD card to a fail-safe tracking head in about 3 hours
 - **Category:** Robotics & Medical
 - **Hardware, not emulation:** QNX 8.0 on a Raspberry Pi 5, an Adafruit CRICKIT HAT and the servos of a Creoqode Nova head. The crash timings in this README come from the robot's own log.
@@ -19,10 +19,22 @@ The head came as a kit whose maker has since disappeared, along with the tutoria
 
 | What to check | In the video | In the repository |
 | --- | --- | --- |
-| It runs on QNX 8.0 on the device | 2:26: `uname -a` on the robot, `pidin` with both processes as uid 1000, SLM listing its components | [How this project uses QNX 8.0](#how-this-project-uses-qnx-80), [Build and run](#build-and-run) |
-| A failing AI cannot move the motors badly | 1:39 the tracker is killed and restarted; 1:58 it is frozen, then flooded with an impossible angle; 2:13 a shell writes the same angle to `/dev/servo/pan` and gets the same limit | `io_write()` and `motion()` in [`src/servod/servod.c`](src/servod/servod.c); [`tools/nova.slm`](tools/nova.slm) |
-| It works as a product, not a test rig | 0:00 it recognises and greets me; 1:20 one command starts everything; it looks around when nobody is there | [`tools/nova_start.sh`](tools/nova_start.sh), [`tools/nova_autostart.sh`](tools/nova_autostart.sh) |
+| It runs on QNX 8.0 on the device | 2:30: `uname -a` on the robot, `pidin` with both processes as uid 1000, SLM listing its components | [How this project uses QNX 8.0](#how-this-project-uses-qnx-80), [Build and run](#build-and-run) |
+| A failing AI cannot move the motors badly | 0:00 and 1:43 the tracker is killed and restarted; 2:01 it is frozen, then flooded with an impossible angle; 2:16 a shell writes the same angle to `/dev/servo/pan` and gets the same limit; 2:38 each failure repeated 20 times | `io_write()` and `motion()` in [`src/servod/servod.c`](src/servod/servod.c); [`tools/nova.slm`](tools/nova.slm); [`tools/nova_trials.sh`](tools/nova_trials.sh) |
+| It works as a product, not a test rig | 0:14 it recognises and greets me; 1:26 one command starts everything; it looks around when nobody is there | [`tools/nova_start.sh`](tools/nova_start.sh), [`tools/nova_autostart.sh`](tools/nova_autostart.sh) |
 | Someone else can build it | | [The codelab](docs/codelab.md) |
+
+### Repeated on the robot
+
+[`tools/nova_trials.sh`](tools/nova_trials.sh) injects each failure 20 times into the running robot and reads servod's own report of the silence ("no command for N ms") from the log. On 2026-12-14 all 60 runs passed:
+
+| Failure, 20 runs each | Passed | servod took over, median / worst |
+| --- | --- | --- |
+| Tracker killed (`slay -s KILL tracker`) | 20/20 | 312 / 319 ms |
+| Tracker frozen (`slay -s STOP tracker`) | 20/20 | 312 / 320 ms |
+| Tracker frozen, then `9999` written to `/dev/servo/pan` 40 times | 20/20 | 314 / 320 ms; pan never read above its 1570 µs limit |
+
+In every freeze and wild run the head was home again within the 4 s the script allows (after a kill the new tracker can take the head before it gets there, so that is not checked), and after every run the tracker steered again on its own.
 
 ## Why it matters
 

@@ -113,7 +113,7 @@ Copy the programs, scripts and face model to the Pi:
 PI=qnxuser@qnxpi.local
 ssh $PI 'mkdir -p ~/bin ~/models/faces'
 scp build/qnx/{tracker,servod,crickit} \
-    tools/{camera_yuyv.sh,nova_start.sh,nova.slm,nova_tracker.sh,nova_log.sh,nova_autostart.sh,demo_failover.sh,servo_check.sh} $PI:bin/
+    tools/{camera_yuyv.sh,nova_start.sh,nova.slm,nova_tracker.sh,nova_log.sh,nova_autostart.sh,nova_trials.sh,demo_failover.sh,servo_check.sh} $PI:bin/
 scp models/ultraface/version-RFB-320.onnx $PI:models/ultraface-rfb320.onnx
 scp models/sface/sface-2021dec.onnx $PI:models/sface-2021dec.onnx     # face recognition, used in Step 9
 ```
@@ -295,7 +295,7 @@ sh ~/bin/nova_log.sh                        # from another shell: the log, live
 
 **Checkpoint:** walk into view and the head nods hello; step away and it starts looking around. Kill the tracker again: the log shows `slm: Component 'tracker' ... terminated unexpectedly` and the restart. `sudo slmctl -n /dev/slm-nova "listall -v"` lists the components and their state.
 
-With the tracker stopped (`sudo slmctl -n /dev/slm-nova "stop tracker"`; SLM does not restart a component you stop), the servos are yours to drive from a shell, under the same limits and watchdog (the [demo video](https://youtu.be/zqQsZ2Ogd5E) at 2:13):
+With the tracker stopped (`sudo slmctl -n /dev/slm-nova "stop tracker"`; SLM does not restart a component you stop), the servos are yours to drive from a shell, under the same limits and watchdog (the [demo video](https://youtu.be/gEOLMjhV1A4) at 2:16):
 
 ```sh
 ls -l /dev/servo                                              # face, pan, tilt
@@ -305,13 +305,15 @@ kill %1                                                       # writes stop: abo
 sudo slmctl -n /dev/slm-nova "start tracker"
 ```
 
-Two more ways to misbehave, both in the [demo video](https://youtu.be/zqQsZ2Ogd5E) at 1:58: freeze the tracker, then flood servod with an impossible angle. This one-liner does both and lets the tracker go again:
+Two more ways to misbehave, both in the [demo video](https://youtu.be/gEOLMjhV1A4) at 2:01: freeze the tracker, then flood servod with an impossible angle. This one-liner does both and lets the tracker go again:
 
 ```sh
 slay -s STOP tracker; sleep 4; i=0; while [ $i -lt 60 ]; do echo 9999 > /dev/servo/pan; sleep 0.05; i=$((i+1)); done; sleep 3; slay -s CONT tracker
 ```
 
 About 0.3 s after the freeze, servod sends the head home. The 9999 µs requests turn the head only as far as the pan limit (keep the space around the head clear), and 0.3 s after the last one it goes home again. When the tracker resumes, it sees the gap in its frames and exits; `nova_tracker.sh` restarts the camera service and SLM restarts the tracker.
+
+To repeat all three failures and count the passes, run `sh ~/bin/nova_trials.sh 20` while Nova is running. It kills, freezes and floods the tracker 20 times each (about 15 minutes), reads servod's watchdog report for every run from the log, and prints a table like the one in the [README](../README.md#repeated-on-the-robot). Keep the space around the head clear while it runs.
 
 To start Nova at power-on, run `sudo /bin/sh ~/bin/nova_autostart.sh enable`. It adds Nova to the end of the system's `post_startup.sh` and has the system start the camera service with Nova's YUYV configuration, so the service comes up only once: restarting it while it is still bringing the USB camera up can break the camera's stream until the camera is unplugged. `disable` restores the original file. Only enable it when the servo supply stays on, so the neck keeps holding the head across reboots.
 
